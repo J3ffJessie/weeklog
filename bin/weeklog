@@ -1,0 +1,5 @@
+#!/bin/sh
+# A version manager's node shim can take seconds to start, so prefer the system one.
+node=/usr/bin/node
+[ -x "$node" ] || node=node
+exec "$node" "$(dirname "$(realpath "$0")")/../helper/cli.mjs" "$@"
