@@ -2,8 +2,9 @@ import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const CLI = new URL('../helper/cli.mjs', import.meta.url).pathname
+const CLI = fileURLToPath(new URL('../helper/cli.mjs', import.meta.url))
 
 // A throwaway home with real git repos, and stand-ins for gh and claude that
 // record what they were given.
@@ -11,14 +12,14 @@ export function fixture(t, github = {}) {
   const root = mkdtempSync(join(tmpdir(), 'weeklog-test-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const file = (name, text) => { const p = join(root, name); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text); return p }
-  const fake = (name) => { const p = file(name, `#!${process.execPath}\nrequire(${JSON.stringify(new URL(`./fake-${name}.cjs`, import.meta.url).pathname)})\n`); chmodSync(p, 0o755); return p }
+  const fake = (name) => { const p = file(name, `#!${process.execPath}\nrequire(${JSON.stringify(fileURLToPath(new URL(`./fake-${name}.cjs`, import.meta.url)))})\n`); chmodSync(p, 0o755); return p }
   file('.gitconfig', '[user]\nname = Me\nemail = me@example.test\n[init]\ndefaultBranch = main\n[commit]\ngpgsign = false\n')
   mkdirSync(join(root, 'code'))
   file('data/config.json', JSON.stringify({ roots: [join(root, 'code')], repos: github.settings ?? {} }))
   file('github.json', JSON.stringify(github))
   const env = {
     PATH: process.env.PATH, HOME: root, TZ: 'America/Chicago', GIT_CONFIG_NOSYSTEM: '1', WEEKLOG_HOME: join(root, 'data'),
-    WEEKLOG_GH: fake('gh'), WEEKLOG_CLAUDE: fake('claude'), FAKE_ROOT: root,
+    WEEKLOG_GH: fake('gh'), WEEKLOG_CLAUDE: fake('claude'), WEEKLOG_SYSTEMD_RUN: fake('systemd-run'), FAKE_ROOT: root,
   }
   const fx = {
     root, env, file,

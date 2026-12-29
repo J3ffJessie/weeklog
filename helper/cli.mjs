@@ -7,6 +7,9 @@ import { articleInput, rundownInputs } from './requests.mjs'
 import { writeArticle, writeRundown } from './write.mjs'
 import { articleMarkdown, rundownMarkdown, totalsLine } from './render.mjs'
 import * as store from './store.mjs'
+import { start } from './jobs.mjs'
+import { panelView, withdraw } from './view.mjs'
+import { run as runProgram } from './exec.mjs'
 import { lastDays, lastWeek, parseDate, weekOf } from './week.mjs'
 
 const HELP = `weeklog: a weekly rundown of what you built, and a first draft of an article
@@ -26,10 +29,15 @@ const print = (text) => process.stdout.write(clean(text).replace(/\n?$/, '\n'))
 
 const OPTIONS = {
   repos: { json: { type: 'boolean' } },
-  repo: { article: { type: 'string' }, diffs: { type: 'string' }, ignore: { type: 'string' } },
+  start: { week: { type: 'string' }, days: { type: 'string' }, last: { type: 'boolean' } },
+  answers: { week: { type: 'string' } },
+  copy: { week: { type: 'string' } },
+  seen: {},
+  settle: {},
+  repo: { exact: { type: 'boolean' }, article: { type: 'string' }, diffs: { type: 'string' }, ignore: { type: 'string' } },
   run: { last: { type: 'boolean' }, week: { type: 'string' }, days: { type: 'string' }, 'dry-run': { type: 'boolean' } },
   show: { week: { type: 'string' }, json: { type: 'boolean' } },
-  draft: { week: { type: 'string' }, answers: { type: 'string' }, 'no-answers': { type: 'boolean' } },
+  draft: { week: { type: 'string' }, answers: { type: 'string' }, 'no-answers': { type: 'boolean' }, 'saved-answers': { type: 'boolean' } },
 }
 
 async function savedWeek(id) {
@@ -48,8 +56,17 @@ const commands = {
     const rows = repos.map((r) => {
       const setting = settingFor(config, aliasesOf(r))
       const article = setting.ignore ? 'ignored' : setting.article === null ? (r.publicRemotes.length ? 'pushed work' : 'no') : setting.article ? 'yes, all' : 'no (set by you)'
-      return { name: r.name, path: r.path, visibility: r.visibility, article, diffs: setting.diffs || r.publicRemotes.length > 0 }
+      return { name: r.name, path: r.path, visibility: r.visibility, article, ...rowFor(setting, r.publicRemotes.length > 0) }
     })
+    // Repos with no local copy are known from the newest rundown.
+    const latest = await store.latestWeek()
+    const aliases = new Set(repos.flatMap(aliasesOf).map((a) => a.toLowerCase()))
+    for (const r of (latest && (await store.loadJson(latest, 'evidence.json')).repos) || []) {
+      if ((r.aliases ?? [r.name]).some((a) => aliases.has(a.toLowerCase()))) continue
+      const setting = settingFor(config, r.aliases ?? [r.name])
+      const open = r.visibility === 'public'
+      rows.push({ name: r.name, path: null, visibility: r.visibility, article: setting.article === null ? (open ? 'pushed work' : 'no') : setting.article ? 'yes, all' : 'no (set by you)', ...rowFor(setting, open) })
+    }
     if (options.json) return print(JSON.stringify({ repos: rows, warnings }, null, 2))
     const width = Math.max(4, ...rows.map((r) => r.name.length))
     print(`${'REPO'.padEnd(width)}  VISIBILITY  FEEDS THE ARTICLE\n` + rows.map((r) => `${r.name.padEnd(width)}  ${r.visibility.padEnd(10)}  ${r.article}`).join('\n'))
@@ -67,6 +84,7 @@ const commands = {
       change[key] = options[key] === 'on'
     }
     if (!Object.keys(change).length) throw new Error('Nothing to change: give --article, --diffs or --ignore')
+    if (options.exact) return store.setRepo(name, change) // from the panel, which has the list already
     const config = await store.loadConfig()
     const { repos } = await surveyRepos(config, [])
     const found = repos.filter((r) => aliasesOf(r).some((a) => a.toLowerCase() === name.toLowerCase()))
@@ -91,7 +109,7 @@ const commands = {
       return print(JSON.stringify({ week: evidence.week, totals: evidence.totals, rundownRequests: rundownInputs(evidence), articleRequest: articleInput(evidence) }, null, 2))
     }
     await store.withLock(async () => {
-      const step = async (text) => { say(text + '...'); await store.saveStatus({ state: 'working', week: week.id, step: text }) }
+      const step = async (text) => { say(text + '...'); await store.saveStatus({ state: 'working', task: 'run', week: week.id, step: text }) }
       try {
         await step('Collecting')
         const evidence = await collect(config, week)
@@ -102,7 +120,7 @@ const commands = {
         const markdown = rundownMarkdown(evidence, rundown)
         await store.write(join(store.weekDir(week.id), 'rundown.md'), markdown)
         const failed = rundown.errors.length > 0
-        await store.saveStatus({ state: failed ? 'problem' : 'rundown', week: week.id, partial: evidence.partial, error: rundown.errors[0] })
+        await store.saveStatus({ state: failed ? 'problem' : 'rundown', task: 'run', week: week.id, partial: evidence.partial, error: rundown.errors[0] })
         print(markdown)
         say(`Saved in ${store.weekDir(week.id)}`)
         if (rundown.dropped) say(`${rundown.dropped} highlights without valid evidence were left out.`)
@@ -110,51 +128,85 @@ const commands = {
         else if (evidence.repos.length) say('Nothing from this week may feed an article. See: weeklog repos')
         if (failed) { say('Some parts could not be written. The collected evidence is saved; run again to retry.'); process.exitCode = 1 }
       } catch (error) {
-        await store.saveStatus({ state: 'problem', week: week.id, error: error.message })
+        await store.saveStatus({ state: 'problem', task: 'run', week: week.id, error: error.message })
         throw error
       }
     })
   },
 
   async show(options) {
+    if (options.json) {
+      if (options.week) await savedWeek(options.week)
+      return print(JSON.stringify(await panelView(options.week), null, 2))
+    }
     const { id, evidence, rundown } = await savedWeek(options.week)
     const drafts = await store.drafts(id)
-    if (options.json) return print(JSON.stringify({ week: evidence.week, partial: evidence.partial, warnings: evidence.warnings, totals: evidence.totals, summary: totalsLine(evidence.totals), rundown, canDraft: articleInput(evidence) !== null, drafts }, null, 2))
     print(rundownMarkdown(evidence, rundown ?? { repos: [], errors: ['The rundown was not finished'], questions: [] }))
     drafts.forEach((path) => say(`Draft: ${path}`))
   },
 
+  // ---- used by the panel
+
+  async start(options, [task]) {
+    if (task === 'run') return start('run', ['run', ...(options.last ? ['--last'] : options.days ? ['--days', options.days] : options.week ? ['--week', options.week] : [])], null)
+    if (task !== 'draft') throw new Error('start takes run or draft')
+    const { id } = await savedWeek(options.week)
+    return start('draft', ['draft', '--week', id, '--saved-answers'], id)
+  },
+
+  // Keeps answers typed so far: a list of { question, answer } on stdin.
+  async answers(options) {
+    const { id, rundown } = await savedWeek(options.week)
+    let list
+    try { list = JSON.parse(await new Response(process.stdin).text()) } catch { throw new Error('The answers are not valid JSON') }
+    if (!Array.isArray(list) || !list.every((a) => typeof a?.question === 'string' && typeof a.answer === 'string')) throw new Error('Answers must be a list of questions and answers')
+    const asked = new Set(rundown?.questions ?? [])
+    await store.saveJson(id, 'answers.json', list.filter((a) => asked.has(a.question) && a.answer.trim()).map((a) => ({ question: a.question, answer: a.answer.trim().slice(0, 5000) })))
+  },
+
+  async copy(options) {
+    const { id } = await savedWeek(options.week)
+    const path = (await store.drafts(id)).at(-1)
+    if (!path) throw new Error('There is no draft to copy')
+    const result = await runProgram('sh', ['-c', 'exec wl-copy --type text/plain >/dev/null 2>&1'], { input: await readFile(path, 'utf8'), timeout: 5000 })
+    if (!result.ok) throw new Error('The draft could not be copied')
+  },
+
+  async seen() {
+    const status = await store.settle()
+    if (['rundown', 'draft'].includes(status?.state) && !status.seen) await store.saveStatus({ ...status, seen: true })
+  },
+
+  async settle() { await store.settle({ grace: 0 }) },
+
   async draft(options) {
     const { id, evidence, rundown } = await savedWeek(options.week)
-    // Permissions may have been withdrawn since the evidence was collected.
     const config = await store.loadConfig()
-    for (const repo of evidence.repos) {
-      const setting = settingFor(config, repo.aliases)
-      if (setting.ignore || setting.article === false) repo.items.forEach((i) => { i.article = false })
-    }
+    withdraw(evidence, config)
     if (!articleInput(evidence)) throw new Error('Nothing from this week may feed an article. Change that with: weeklog repo <name> --article on, then run again')
     const questions = rundown?.questions ?? []
-    const answers = await readAnswers(options, questions)
+    const answers = options['saved-answers'] ? (await store.loadJson(id, 'answers.json')) ?? [] : await readAnswers(options, questions)
     await store.withLock(async () => {
+      if (!options['no-answers']) await store.saveJson(id, 'answers.json', answers) // before anything can fail
       say('Writing the article...')
-      await store.saveStatus({ state: 'working', week: id, step: 'Writing the article' })
+      await store.saveStatus({ state: 'working', task: 'draft', week: id, step: 'Writing the article' })
       try {
         const article = await writeArticle(evidence, answers, config)
         const path = await store.saveDraft(id, articleMarkdown(article))
-        await store.saveJson(id, 'answers.json', answers)
-        await store.saveStatus({ state: 'draft', week: id, path, words: article.words, gaps: article.gaps.length })
+        await store.saveStatus({ state: 'draft', task: 'draft', week: id, path, words: article.words, gaps: article.gaps.length })
         print(path)
         say(`${article.words} words, ${article.gaps.length} gaps to fill in.`)
         article.gaps.forEach((g) => say(`  ${clean(g)}`))
         if (article.removed.length) say(`Links that were not in your week were removed: ${clean(article.removed.join(', '))}`)
       } catch (error) {
-        await store.saveStatus({ state: 'problem', week: id, error: error.message })
+        await store.saveStatus({ state: 'problem', task: 'draft', week: id, error: error.message })
         throw error
       }
     })
   },
 }
 
+const rowFor = (setting, open) => ({ public: open, setting: setting.ignore ? 'ignored' : setting.article === null ? 'default' : setting.article ? 'on' : 'off' })
 const aliasesOf = (r) => [r.name, r.name.split('/').at(-1), r.path, r.path.split('/').at(-1)]
 
 async function readAnswers(options, questions) {
@@ -181,7 +233,7 @@ if (!name || ['help', '--help', '-h'].includes(name)) print(HELP)
 else {
   try {
     if (!Object.hasOwn(commands, name)) throw new Error(`Unknown command: ${name}. See: weeklog help`)
-    const { values, positionals } = parseArgs({ args: rest, options: OPTIONS[name], allowPositionals: name === 'repo' })
+    const { values, positionals } = parseArgs({ args: rest, options: OPTIONS[name], allowPositionals: name === 'repo' || name === 'start' })
     await commands[name](values, positionals)
   } catch (error) {
     say(`weeklog: ${clean(error.message)}`)

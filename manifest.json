@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.j3ffjessie.weeklog",
+  "name": "Weeklog",
+  "version": "0.2.0",
+  "author": "Jeff Jessie",
+  "license": "MIT",
+  "description": "A weekly rundown of what you built, and a first draft of an article about it",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Weeklog",
+    "description": "Lights up when a rundown or a draft is ready, and opens the week",
+    "category": "Productivity",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

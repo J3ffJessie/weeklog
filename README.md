@@ -2,9 +2,33 @@
 
 A weekly rundown of what you built, taken from your local git repos and GitHub, and a first draft of a blog post about it.
 
-It runs from the terminal today. An [Omarchy](https://omarchy.org) bar icon and panel, and a weekly schedule, are planned.
+It runs from the terminal, or from an icon in the [Omarchy](https://omarchy.org) bar. A weekly schedule is planned; until then you start each rundown yourself.
 
-## Use
+## The bar icon and panel
+
+```
+./dev-install.sh             # install this working copy as "Weeklog (dev)"
+./dev-install.sh --remove    # remove it; rundowns and drafts are kept
+```
+
+Run it again after changing the code. The bar reloads briefly each time.
+
+| Icon | |
+|---|---|
+| Outlined newspaper | nothing new. Faded: nothing collected yet |
+| Clock | collecting or writing |
+| Filled newspaper, in the accent colour | a new rundown or draft |
+| Exclamation mark | something failed. The panel says what, and can try again |
+
+Click it for the week: the draft, the rundown, the questions, and which repos may feed articles. Everything works by keyboard: Tab moves, Enter presses, the arrows scroll and Esc closes. What you type is kept when the panel closes. Work goes on if you close the panel or the shell restarts.
+
+To open it with a key, add this to `~/.config/hypr/bindings.lua` with a key of your choice:
+
+```lua
+o.bind("SUPER + ALT + J", "Weeklog", "omarchy-shell shell toggle io.github.j3ffjessie.weeklog-dev")
+```
+
+## In the terminal
 
 Needs Node 24 or later, git 2.37 or later, [`gh`](https://cli.github.com) signed in, and [Claude Code](https://claude.com/claude-code) signed in.
 
@@ -57,4 +81,4 @@ Your repos are only read. weeklog never fetches, so it sees a remote as of your 
 npm test
 ```
 
-The tests use throwaway repos and stand-ins for `gh` and `claude`, and need no network.
+The tests use throwaway repos and stand-ins for `gh`, `claude` and `systemd-run`, and need no network.

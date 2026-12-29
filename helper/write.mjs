@@ -97,4 +97,4 @@ export function checkLinks(body, allowed) {
   return { body: out, removed }
 }
 
-export const wordCount = (body) => body.replace(/```[\s\S]*?```/g, ' ').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length
+export const wordCount = (body) => body.replace(/```[\s\S]*?```|\[Fill in:[^\]]*\]/gi, ' ').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length

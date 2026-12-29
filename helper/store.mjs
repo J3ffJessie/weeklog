@@ -46,6 +46,7 @@ export async function write(path, text) {
 
 export const saveJson = (id, name, value) => write(join(weekDir(id), name), JSON.stringify(value, null, 2) + '\n')
 export const loadJson = (id, name) => readJson(join(weekDir(id), name))
+export const loadStatus = () => readJson(join(home(), 'status.json'))
 export const saveStatus = (status) => write(join(home(), 'status.json'), JSON.stringify({ v: 1, at: new Date().toISOString(), ...status }) + '\n')
 
 // Always a new file: an earlier draft may have been edited.
@@ -102,6 +103,20 @@ export async function withLock(work) {
     process.off('SIGTERM', stop)
     await release()
   }
+}
+
+export async function running() {
+  const pid = parseInt(await readFile(join(home(), 'lock'), 'utf8').catch(() => ''))
+  return Boolean(pid) && alive(pid)
+}
+
+// A job that was killed cannot say so itself. Whoever looks next does, after
+// leaving a new job a moment to take the lock.
+export async function settle({ grace = 20_000 } = {}) {
+  const status = await loadStatus()
+  if (status?.state !== 'working' || await running() || Date.now() - Date.parse(status.at) < grace) return status
+  await saveStatus({ state: 'problem', task: status.task, week: status.week, error: 'The last run stopped before it finished' })
+  return loadStatus()
 }
 
 function alive(pid) {
