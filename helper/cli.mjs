@@ -12,7 +12,7 @@ import { lastDays, lastWeek, parseDate, weekOf } from './week.mjs'
 const HELP = `weeklog: a weekly rundown of what you built, and a first draft of an article
 
   weeklog repos [--json]             list local repos and what may feed the article
-  weeklog repo <name> [--article on|off] [--diffs on|off] [--ignore on|off]
+  weeklog repo <name> [--article on|off|default] [--diffs on|off] [--ignore on|off]
   weeklog run [--last | --week DATE | --days N] [--dry-run]
                                      collect and write the rundown (default: this week so far)
                                      --dry-run prints what would be sent, and sends nothing to Claude
@@ -61,7 +61,9 @@ const commands = {
     const change = {}
     for (const key of ['article', 'diffs', 'ignore']) {
       if (options[key] === undefined) continue
-      if (!['on', 'off'].includes(options[key])) throw new Error(`--${key} takes on or off`)
+      // Saved as nothing, which leaves the usual rule: work pushed to a public repo.
+      if (key === 'article' && options[key] === 'default') { change[key] = undefined; continue }
+      if (!['on', 'off'].includes(options[key])) throw new Error(`--${key} takes on or off${key === 'article' ? ', or default' : ''}`)
       change[key] = options[key] === 'on'
     }
     if (!Object.keys(change).length) throw new Error('Nothing to change: give --article, --diffs or --ignore')
@@ -72,7 +74,7 @@ const commands = {
     if (!found.length && !/^[\w.-]+\/[\w.-]+$/.test(name)) throw new Error(`No local repo called ${name}. For one that is only on GitHub, give owner/name`)
     const key = found[0]?.name ?? name
     await store.setRepo(key, change)
-    print(`${key}: ${Object.entries(change).map(([k, v]) => `${k} ${v ? 'on' : 'off'}`).join(', ')}`)
+    print(`${key}: ${Object.entries(change).map(([k, v]) => `${k} ${v === undefined ? 'default' : v ? 'on' : 'off'}`).join(', ')}`)
   },
 
   async run(options) {

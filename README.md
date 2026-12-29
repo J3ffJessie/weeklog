@@ -22,7 +22,9 @@ Needs Node 24 or later, git 2.37 or later, [`gh`](https://cli.github.com) signed
 | `run --dry-run` | print exactly what would be sent, without sending it |
 | `show` | print the newest rundown again |
 | `draft --no-answers` | skip the questions. The draft marks what it could not know as `[Fill in: ...]` |
-| `repo <name> --article on\|off` | allow or forbid a repo in articles |
+| `repo <name> --article off` | keep a repo out of articles |
+| `repo <name> --article on` | allow all its work in articles, even if private or not pushed |
+| `repo <name> --article default` | back to the usual rule: only work pushed to a public repo |
 | `repo <name> --diffs on` | also send code from a repo that is not public |
 | `repo <name> --ignore on` | leave a repo out completely |
 

@@ -54,6 +54,15 @@ test('switching a repo on or off is obeyed', async (t) => {
   assert.doesNotMatch(sentFor(ignored, 'rundown', 'questions', 'article'), /PRIVATEMARK closed/)
 })
 
+test('the default setting allows pushed work only', async (t) => {
+  const { fx } = await week(t, { 'me/open': { article: false } })
+  assert.equal(sentFor(fx, 'questions', 'article'), '')
+  assert.equal((await fx.run(['repo', 'open', '--article', 'default'])).code, 0)
+  assert.equal((await fx.run(['run', '--week', '2026-03-03'])).code, 0)
+  assert.match(sentFor(fx, 'questions'), /PUSHEDMARK feature/)
+  assert.doesNotMatch(sentFor(fx, 'questions'), /UNPUSHED/)
+})
+
 test('switching off after collecting, by the name of a fork, still applies to the draft', async (t) => {
   const base = publicRepo('them/tool')
   const fx = fixture(t, { repos: [base, publicRepo('me/tool', { isFork: true, parent: { nameWithOwner: 'them/tool' } })],
