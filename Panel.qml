@@ -24,6 +24,7 @@ Panel {
   property var view: null
   property var repos: null
   property var repoWarnings: []
+  property var schedule: null
   property string errorText: ""
   property bool copied: false
   // By question, so they outlast a reload of the view. Only what differs from
@@ -131,6 +132,7 @@ Panel {
 
   function showSetup() {
     root.page = "setup"
+    root.setSchedule("status")
     root.loadRepos()
     root.settle()
   }
@@ -156,6 +158,20 @@ Panel {
     helper.run(["repo", "--exact", "--article", next, "--", repo.name], "", function(reply) {
       if (!reply.ok) { root.errorText = reply.error; root.loadRepos() }
     })
+  }
+
+  function setSchedule(action) {
+    helper.run(["schedule", action, "--json"], "", function(reply) {
+      if (!reply.ok) { root.errorText = reply.error; root.scrollToTop(); return }
+      root.schedule = reply.data
+    })
+  }
+
+  function toggleSchedule() {
+    if (!root.schedule) return
+    var next = !root.schedule.on
+    root.schedule = Object.assign({}, root.schedule, { on: next, next: null })
+    root.setSchedule(next ? "on" : "off")
   }
 
   function scrollToTop() { if (panel.loadedContent) panel.loadedContent.scroll.contentY = 0 }

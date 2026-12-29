@@ -6,6 +6,9 @@ import { collect, settingFor, surveyRepos } from './evidence.mjs'
 import { articleInput, rundownInputs } from './requests.mjs'
 import { writeArticle, writeRundown } from './write.mjs'
 import { articleMarkdown, rundownMarkdown, totalsLine } from './render.mjs'
+import { notify } from './notify.mjs'
+import { viewer } from './github.mjs'
+import * as schedule from './schedule.mjs'
 import * as store from './store.mjs'
 import { start } from './jobs.mjs'
 import { panelView, withdraw } from './view.mjs'
@@ -19,6 +22,7 @@ const HELP = `weeklog: a weekly rundown of what you built, and a first draft of 
   weeklog run [--last | --week DATE | --days N] [--dry-run]
                                      collect and write the rundown (default: this week so far)
                                      --dry-run prints what would be sent, and sends nothing to Claude
+  weeklog schedule on|off|status     write the finished week's rundown every week (Friday 16:00)
   weeklog show [--week ID] [--json]  the newest rundown, or one by its folder name
   weeklog draft [--week ID] [--answers FILE|- | --no-answers]
                                      answer the questions, then write the article
@@ -35,7 +39,8 @@ const OPTIONS = {
   seen: {},
   settle: {},
   repo: { exact: { type: 'boolean' }, article: { type: 'string' }, diffs: { type: 'string' }, ignore: { type: 'string' } },
-  run: { last: { type: 'boolean' }, week: { type: 'string' }, days: { type: 'string' }, 'dry-run': { type: 'boolean' } },
+  run: { last: { type: 'boolean' }, week: { type: 'string' }, days: { type: 'string' }, 'dry-run': { type: 'boolean' }, scheduled: { type: 'boolean' } },
+  schedule: { json: { type: 'boolean' } },
   show: { week: { type: 'string' }, json: { type: 'boolean' } },
   draft: { week: { type: 'string' }, answers: { type: 'string' }, 'no-answers': { type: 'boolean' }, 'saved-answers': { type: 'boolean' } },
 }
@@ -108,6 +113,12 @@ const commands = {
       evidence.warnings.forEach((w) => say(`Warning: ${w}`))
       return print(JSON.stringify({ week: evidence.week, totals: evidence.totals, rundownRequests: rundownInputs(evidence), articleRequest: articleInput(evidence) }, null, 2))
     }
+    if (options.scheduled) {
+      const done = await store.loadJson(week.id, 'rundown.json')
+      const saved = done && !done.errors.length && await store.loadJson(week.id, 'evidence.json')
+      if (saved && !saved.partial && Date.parse(saved.savedAt) >= week.end.getTime()) return say('This week was collected already.')
+      await waitForGithub()
+    }
     await store.withLock(async () => {
       const step = async (text) => { say(text + '...'); await store.saveStatus({ state: 'working', task: 'run', week: week.id, step: text }) }
       try {
@@ -126,9 +137,13 @@ const commands = {
         if (rundown.dropped) say(`${rundown.dropped} highlights without valid evidence were left out.`)
         if (articleInput(evidence)) say(`Next: weeklog draft --week ${week.id}`)
         else if (evidence.repos.length) say('Nothing from this week may feed an article. See: weeklog repos')
+        if (options.scheduled && evidence.repos.length) {
+          await notify(failed ? 'Your week could not be summarised' : 'Your week is ready to read', totalsLine(evidence.totals))
+        }
         if (failed) { say('Some parts could not be written. The collected evidence is saved; run again to retry.'); process.exitCode = 1 }
       } catch (error) {
         await store.saveStatus({ state: 'problem', task: 'run', week: week.id, error: error.message })
+        if (options.scheduled) await notify('Your week could not be collected', 'Open weeklog to see why and try again')
         throw error
       }
     })
@@ -143,6 +158,16 @@ const commands = {
     const drafts = await store.drafts(id)
     print(rundownMarkdown(evidence, rundown ?? { repos: [], errors: ['The rundown was not finished'], questions: [] }))
     drafts.forEach((path) => say(`Draft: ${path}`))
+  },
+
+  async schedule(options, [action = 'status']) {
+    const { week } = await store.loadConfig()
+    if (action === 'on') await schedule.on(week)
+    else if (action === 'off') await schedule.off()
+    else if (action !== 'status') throw new Error('schedule takes on, off or status')
+    const now = await schedule.status(week)
+    if (options.json) return print(JSON.stringify(now))
+    print(now.on ? `On. Next run: ${now.next ? new Date(now.next).toLocaleString() : 'not known'}` : 'Off')
   },
 
   // ---- used by the panel
@@ -206,6 +231,17 @@ const commands = {
   },
 }
 
+// After a start or a wake-up the network, or the keyring that holds the GitHub
+// login, may not be there yet. Without either, the week is still written from
+// local work. This waits before taking the lock, so other runs can go ahead.
+async function waitForGithub() {
+  const pause = Number(process.env.WEEKLOG_RETRY_MS ?? 600_000)
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try { return await viewer() } catch (error) { say(`GitHub could not be read (${error.message}). Waiting.`) }
+    await new Promise((resolve) => setTimeout(resolve, pause))
+  }
+}
+
 const rowFor = (setting, open) => ({ public: open, setting: setting.ignore ? 'ignored' : setting.article === null ? 'default' : setting.article ? 'on' : 'off' })
 const aliasesOf = (r) => [r.name, r.name.split('/').at(-1), r.path, r.path.split('/').at(-1)]
 
@@ -233,7 +269,7 @@ if (!name || ['help', '--help', '-h'].includes(name)) print(HELP)
 else {
   try {
     if (!Object.hasOwn(commands, name)) throw new Error(`Unknown command: ${name}. See: weeklog help`)
-    const { values, positionals } = parseArgs({ args: rest, options: OPTIONS[name], allowPositionals: name === 'repo' || name === 'start' })
+    const { values, positionals } = parseArgs({ args: rest, options: OPTIONS[name], allowPositionals: ['repo', 'start', 'schedule'].includes(name) })
     await commands[name](values, positionals)
   } catch (error) {
     say(`weeklog: ${clean(error.message)}`)

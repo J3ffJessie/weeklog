@@ -4,7 +4,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "PanelModel.js" as Model
 
-// Which repos may feed articles.
+// The weekly schedule, and which repos may feed articles.
 Column {
   id: root
 
@@ -24,6 +24,59 @@ Column {
     font.pixelSize: Style.font.bodySmall
   }
 
+  // A line with a switch. ToggleSwitch has no keyboard handling of its own.
+  component SwitchRow: Item {
+    id: row
+    property string title: ""
+    property string note: ""
+    property bool checked: false
+    property bool available: true
+    signal toggled()
+    width: root.width
+    height: Math.max(names.implicitHeight, toggle.implicitHeight)
+    activeFocusOnTab: available
+    Keys.onPressed: function(event) {
+      if (event.key !== Qt.Key_Space && event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
+      row.toggled()
+      event.accepted = true
+    }
+
+    Column {
+      id: names
+      anchors.verticalCenter: parent.verticalCenter
+      width: parent.width - toggle.width - Style.space(12)
+      Label { width: parent.width; wrapMode: Text.NoWrap; elide: Text.ElideMiddle; text: row.title; color: root.foreground; font.family: root.fontFamily }
+      Note { visible: text !== ""; text: row.note }
+    }
+    ToggleSwitch {
+      id: toggle
+      visible: row.available
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      checked: row.checked
+      hasCursor: row.activeFocus
+      foreground: root.foreground
+      onToggled: row.toggled()
+    }
+  }
+
+  component Heading: Note { opacity: 1; font.bold: true; font.pixelSize: Style.font.subtitle }
+
+  function when(date, format) { return date.toLocaleString(Qt.locale(Commons.I18n.formatLocale), format) }
+  // 4 January 2026 was a Sunday, which is day 0.
+  function scheduleTitle(s) { return root.strings.t("schedule.title").arg(root.when(new Date(2026, 0, 4 + s.day, s.hour), "dddd")).arg(root.when(new Date(2026, 0, 4, s.hour), "HH:mm")) }
+
+  Note { visible: root.host.errorText !== ""; text: root.host.errorText; color: Commons.Color.urgent; opacity: 1 }
+
+  SwitchRow {
+    visible: root.host.schedule !== null
+    title: root.host.schedule ? root.scheduleTitle(root.host.schedule) : ""
+    note: root.host.schedule && root.host.schedule.next ? root.strings.t("schedule.next").arg(root.when(new Date(root.host.schedule.next), "d MMMM HH:mm")) : root.strings.t("schedule.note")
+    checked: root.host.schedule !== null && root.host.schedule.on
+    onToggled: root.host.toggleSchedule()
+  }
+
+  Heading { text: root.strings.t("setup.repos") }
   Note { text: root.strings.t("setup.text") }
   Note { text: root.strings.t("setup.later") }
   Note { visible: root.repos === null && root.host.errorText === ""; text: root.strings.t("loading") }
@@ -36,37 +89,13 @@ Column {
   Repeater {
     model: root.repos || []
 
-    // ToggleSwitch has no keyboard handling of its own.
-    Item {
-      id: row
+    SwitchRow {
       required property var modelData
-      readonly property bool ignored: modelData.setting === "ignored"
-      width: root.width
-      height: Math.max(names.implicitHeight, toggle.implicitHeight)
-      activeFocusOnTab: !ignored
-      Keys.onPressed: function(event) {
-        if (event.key !== Qt.Key_Space && event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
-        root.host.toggleRepo(row.modelData)
-        event.accepted = true
-      }
-
-      Column {
-        id: names
-        anchors.verticalCenter: parent.verticalCenter
-        width: parent.width - toggle.width - Style.space(12)
-        Label { width: parent.width; wrapMode: Text.NoWrap; elide: Text.ElideMiddle; text: row.modelData.name; color: root.foreground; font.family: root.fontFamily }
-        Note { text: row.ignored ? root.strings.t("setup.ignored") : root.strings.t("visibility." + row.modelData.visibility) }
-      }
-      ToggleSwitch {
-        id: toggle
-        visible: !row.ignored
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        checked: Model.feedsArticle(row.modelData)
-        hasCursor: row.activeFocus
-        foreground: root.foreground
-        onToggled: root.host.toggleRepo(row.modelData)
-      }
+      title: modelData.name
+      available: modelData.setting !== "ignored"
+      note: available ? root.strings.t("visibility." + modelData.visibility) : root.strings.t("setup.ignored")
+      checked: Model.feedsArticle(modelData)
+      onToggled: root.host.toggleRepo(modelData)
     }
   }
 

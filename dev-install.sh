@@ -16,6 +16,8 @@ say() { echo "weeklog: $*"; }
 fail() { echo "weeklog: $*" >&2; exit 1; }
 has() { omarchy-shell shell listPlugins | jq -e --arg id "$id" "any(.[]; .id == \$id $1)" >/dev/null; }
 running_build() { [[ $(omarchy-shell "$id" status 2>/dev/null | jq -r '.build // empty' 2>/dev/null) == "$1" ]]; }
+# Whether the weekly schedule runs this copy, rather than another one.
+scheduled() { grep -qsF "ConditionPathExists=$target/" "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/weeklog.service"; }
 # retry <tries> <command...>
 retry() { local n=$1 i; shift; for (( i = 0; i < n; i++ )); do "$@" && return 0; sleep 0.1; done; return 1; }
 
@@ -24,6 +26,7 @@ retry() { local n=$1 i; shift; for (( i = 0; i < n; i++ )); do "$@" && return 0;
 
 if [[ ${1:-} == --remove ]]; then
   [[ -e $target ]] || fail "the dev copy is not installed."
+  if scheduled; then "$target"/*/bin/weeklog schedule off >/dev/null; say "the weekly schedule is off."; fi
   backup=$(omarchy-plugin-remove "$id" --yes | sed -n 's/.*Backup at: //p')
   [[ $backup != "$plugins/.$id.bak."* ]] || rm -rf "$backup"
   say "dev copy removed. Your rundowns and drafts are kept."
@@ -81,4 +84,6 @@ retry 100 running_build "$build" && sleep 0.5 && retry 50 running_build "$build"
   fail "the new copy did not load. See: qs log -p \"\$OMARCHY_PATH/shell\" --tail 100"
 finished=true
 rm -rf "$previous"
+# Each build has a folder of its own, so the schedule must follow.
+if scheduled; then "$target/$build/bin/weeklog" schedule on >/dev/null; fi
 say "dev copy installed. Click the newspaper icon in the bar, or run: omarchy-shell shell toggle $id"

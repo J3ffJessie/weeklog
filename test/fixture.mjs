@@ -19,7 +19,7 @@ export function fixture(t, github = {}) {
   file('github.json', JSON.stringify(github))
   const env = {
     PATH: process.env.PATH, HOME: root, TZ: 'America/Chicago', GIT_CONFIG_NOSYSTEM: '1', WEEKLOG_HOME: join(root, 'data'),
-    WEEKLOG_GH: fake('gh'), WEEKLOG_CLAUDE: fake('claude'), WEEKLOG_SYSTEMD_RUN: fake('systemd-run'), FAKE_ROOT: root,
+    WEEKLOG_GH: fake('gh'), WEEKLOG_CLAUDE: fake('claude'), WEEKLOG_SYSTEMD_RUN: fake('systemd-run'), WEEKLOG_SYSTEMCTL: fake('systemctl'), WEEKLOG_NOTIFY: fake('notify'), WEEKLOG_RETRY_MS: '10', XDG_CONFIG_HOME: join(root, '.config'), FAKE_ROOT: root,
   }
   const fx = {
     root, env, file,
