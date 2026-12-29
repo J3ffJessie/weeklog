@@ -112,7 +112,7 @@ Your repos are only read. weeklog never fetches, so it sees a remote as of your 
 ## What it does on your computer
 
 - **Network:** only through `gh`, to read your GitHub activity, and `claude`. There is no telemetry.
-- **Programs it runs:** `git`, `gh`, `claude`, `systemd-run` and `systemctl --user` for background work, `wl-copy`, `omarchy-launch-editor` and `omarchy-notification-send`. None get text from commits on their command line.
+- **Programs it runs:** `git`, `gh`, `claude`, `systemd-run` and `systemctl --user` for background work, `wl-copy`, `omarchy-launch-editor` and `omarchy-notification-send`. Commit messages and code reach them on standard input, never on a command line.
 - **Files it writes:** `~/.local/share/weeklog/`, and two systemd user units while the weekly rundown is on. It never uses sudo and never writes to your repos.
 
 ## Develop
