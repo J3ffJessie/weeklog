@@ -132,6 +132,14 @@ Other settings for `config.json` there:
 
 Until you choose one in **Setup**, nothing is sent to any AI and Weeklog shows plain lists of your work.
 
+**1. Pick an AI** at the top of **Setup**:
+
+![The list of AIs in Setup: none, Claude Code, Codex, Ollama, OpenAI, Google Gemini, OpenRouter or another service](setup-ai.png)
+
+**2. Set it up.** What you see depends on the AI. A service that needs an API key asks for it, then lets you choose the models. **Test the connection** sends one test sentence and none of your work.
+
+![Setup with OpenAI chosen: the API key, a model for the rundown and one for articles, and the switch for private work](setup-ai-key.png)
+
 | | Needs | Good to know |
 |---|---|---|
 | Claude Code | [Claude Code](https://claude.com/claude-code), signed in | uses your Claude plan or credit |
