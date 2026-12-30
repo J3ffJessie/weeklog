@@ -25,6 +25,7 @@ Panel {
   property var repos: null
   property var repoWarnings: []
   property var schedule: null
+  property var samples: null // { folder, files, skipped }
   property var ai: null // { use, services }
   property var models: []
   property string aiCheck: "" // "", working or done
@@ -126,6 +127,11 @@ Panel {
     root.close()
   }
 
+  function openSamples() {
+    Quickshell.execDetached(["xdg-open", root.samples.folder])
+    root.close()
+  }
+
   function copyDraft() {
     helper.run(["copy", "--week", root.view.week.id], "", function(reply) {
       if (!reply.ok) { root.errorText = reply.error; return }
@@ -138,6 +144,10 @@ Panel {
     root.page = "setup"
     root.aiCheck = ""
     root.setAi(["status"], "")
+    helper.run(["samples", "--json"], "", function(reply) {
+      if (reply.ok) root.samples = reply.data
+      else root.errorText = reply.error
+    })
     root.setSchedule("status")
     root.loadRepos()
     root.settle()

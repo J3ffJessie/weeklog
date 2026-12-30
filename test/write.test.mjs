@@ -1,6 +1,7 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
+import { repeated } from '../helper/samples.mjs'
 import { checkLinks } from '../helper/write.mjs'
 import { redact } from '../helper/redact.mjs'
 import { githubName } from '../helper/local.mjs'
@@ -109,6 +110,51 @@ test('links that were not in the material are removed from the article', () => {
   assert.match(body, /Try this, pic,/)
   assert.match(body, /\[Fill in: why\] `a\[0\]`/)
   assert.equal(removed.length, 7)
+})
+
+test('writing samples go with the article alone, cleaned, and copied text is reported', async (t) => {
+  const fx = await ready(t)
+  const old = 'My neighbour Zebulon rebuilt the parser twice before breakfast and then again after lunch.'
+  const post = `---\ntitle: FRONTMARK\n---\n${old} See [the docs](https://old.test/x), mail me@old.test.\n\n\`\`\`js\nCODEMARK\n\`\`\`\n${'Then I kept going. '.repeat(20)}`
+  fx.file('data/samples/post.md', post)
+  fx.file('data/samples/short.txt', 'Too short.')
+  fx.file('data/samples/post.docx', 'x')
+  const list = JSON.parse((await fx.run(['samples', '--json'])).out)
+  assert.deepEqual([list.files.map((f) => f.name), list.skipped], [['post.md'], ['post.docx', 'short.txt']])
+  await run(fx)
+  fx.reply({ article: { title: 'T', body: `Intro. ${old} [docs](https://old.test/x)`, evidence: [] } })
+  const { code, err } = await draft(fx)
+  assert.equal(code, 0, err)
+  assert.match(err, /also in your samples: "my neighbour zebulon/)
+  assert.match(err, /Links that were not in your week were removed: https:\/\/old\.test/)
+  assert.equal(fx.json('status.json').repeated, 1)
+  const [rundown, questions, article] = fx.requests()
+  for (const r of [rundown, questions]) assert.doesNotMatch(r.input, /Zebulon|styleSamples/)
+  assert.match(article.input, /Zebulon/)
+  assert.doesNotMatch(article.input, /FRONTMARK|CODEMARK|old\.test/)
+  assert.match((await fx.run(['run', '--week', '2026-03-03', '--dry-run'])).out, /styleSamples/) // it shows all that would be sent
+})
+
+test('without samples the request is as before, and at most five are used', async (t) => {
+  const fx = await ready(t)
+  await run(fx)
+  await draft(fx)
+  assert.doesNotMatch(fx.requests().at(-1).input, /styleSamples/)
+  assert.equal(statSync(fx.data('samples')).mode & 0o777, 0o700)
+  for (let i = 0; i < 7; i++) fx.file(`data/samples/${i}.md`, `Post ${i}. ` + 'long words here '.repeat(2000))
+  const list = JSON.parse((await fx.run(['samples', '--json'])).out)
+  assert.deepEqual([list.files.length, list.skipped.length], [5, 2])
+  await draft(fx)
+  const { styleSamples } = JSON.parse(fx.requests().at(-1).input)
+  assert.equal(styleSamples.length, 5)
+  assert.ok(styleSamples.join('').length <= 24_000)
+})
+
+test('only text that is not also in the week counts as repeated', () => {
+  const line = 'one two three four five six seven eight nine ten'
+  assert.deepEqual(repeated(`Start. ${line}! End.`, [line], ''), [line])
+  assert.deepEqual(repeated(line, [line], `x ${line} y`), [])
+  assert.deepEqual(repeated('one two three four five six seven', [line], ''), [])
 })
 
 test('redaction leaves ordinary code and paths alone', () => {

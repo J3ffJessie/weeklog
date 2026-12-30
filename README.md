@@ -46,6 +46,12 @@ Click the newspaper, choose an AI in **Setup**, then press **Collect the last 7 
 
 Everything works by keyboard: Tab moves, Enter presses, the arrows scroll and Esc closes. What you type is kept when the panel closes. Work goes on if you close the panel or the shell restarts.
 
+### Your writing style
+
+Drafts can follow how you write. **Setup** has a button that opens `~/.local/share/weeklog/samples/`: put up to five posts you wrote there, as `.md` or `.txt` files. If there are more, the newest are used. Three or so of the kind you want to write work best. Take them out again to go back to the usual voice.
+
+The AI is told to take the style and nothing else. Links from samples are removed from the draft, and if eight or more words in a row match a sample, Weeklog tells you to check them.
+
 ### Every week
 
 **Setup** has a switch that writes a rundown every Friday at 16:00 and sends a notification. It is off until you turn it on. A run missed while the computer was off happens after the next start. If GitHub cannot be reached, it tries again for half an hour and then goes on with local work. Articles are only written when you ask.
@@ -78,6 +84,7 @@ The same command is in the plugin's folder, `~/.config/omarchy/plugins/io.github
 | `run --dry-run` | print exactly what would be sent, without sending it |
 | `schedule on\|off\|status` | the weekly rundown |
 | `ai` | which AI writes, and what it may see |
+| `samples` | your writing samples, and their folder |
 | `show` | print the newest rundown again |
 | `draft --no-answers` | skip the questions. The draft marks what it could not know as `[Fill in: ...]` |
 | `repo <name> --article off` | keep a repo out of articles |
@@ -148,6 +155,7 @@ In a test with Codex 0.180, every attempt to run code, read a file elsewhere or 
 - A repo counts as public only when GitHub says so during that run.
 - The article is written from permitted commits, never from the rundown, which can mention private work.
 - Your answers to the questions do go into the article.
+- Writing samples, if you add any, are sent only when an article is written, whether or not they were ever published. Code and links are left out of them, and likely secrets and email addresses are blanked out.
 - Files such as `.env` and keys are skipped, and likely secrets and email addresses are blanked out first. That catches common cases, not every case.
 - What a service does with work it receives is up to its own terms. For certainty, use Ollama. Ollama itself contacts ollama.com when it starts, without your work; `OLLAMA_NO_CLOUD=1` in its environment stops that.
 

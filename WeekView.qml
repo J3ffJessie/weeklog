@@ -128,6 +128,11 @@ Column {
         model: draftColumn.draft ? draftColumn.draft.gaps : []
         Note { required property string modelData; text: "•  " + modelData }
       }
+      Note {
+        readonly property int repeated: root.host.status && root.host.status.state === "draft" ? root.host.status.repeated || 0 : 0
+        visible: repeated > 0
+        text: root.count("draft.repeated", repeated)
+      }
       Row {
         spacing: Style.space(8)
         Action { text: root.strings.t("button.open"); onClicked: root.host.edit(draftColumn.draft.path) }

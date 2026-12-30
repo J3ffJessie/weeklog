@@ -9,7 +9,8 @@ import { ask, models } from './ai.mjs'
 import { readKey, removeKey, saveKey } from './keys.mjs'
 import { checkAddress } from './net.mjs'
 import { chosenService, serviceFor, SERVICES } from './services.mjs'
-import { writeArticle, writeRundown } from './write.mjs'
+import { wordCount, writeArticle, writeRundown } from './write.mjs'
+import { readSamples } from './samples.mjs'
 import { articleMarkdown, rundownMarkdown, totalsLine } from './render.mjs'
 import { notify } from './notify.mjs'
 import { viewer } from './github.mjs'
@@ -33,6 +34,7 @@ const HELP = `weeklog: a weekly rundown of what you built, and a first draft of 
   weeklog ai private on|off          whether work that is not public may be sent to it
   weeklog ai key [--remove]          read its API key from the terminal or stdin into the keyring
   weeklog ai models | check          list its models, or send it one harmless test sentence
+  weeklog samples [--json]           past posts of yours that show the AI how you write, and their folder
   weeklog schedule on|off|status     write the finished week's rundown every week (Friday 16:00)
   weeklog show [--week ID] [--json]  the newest rundown, or one by its folder name
   weeklog draft [--week ID] [--answers FILE|- | --no-answers]
@@ -51,6 +53,7 @@ const OPTIONS = {
   settle: {},
   repo: { exact: { type: 'boolean' }, article: { type: 'string' }, diffs: { type: 'string' }, ignore: { type: 'string' } },
   run: { last: { type: 'boolean' }, week: { type: 'string' }, days: { type: 'string' }, 'dry-run': { type: 'boolean' }, scheduled: { type: 'boolean' } },
+  samples: { json: { type: 'boolean' } },
   schedule: { json: { type: 'boolean' } },
   show: { week: { type: 'string' }, json: { type: 'boolean' } },
   ai: { json: { type: 'boolean' }, model: { type: 'string' }, 'article-model': { type: 'string' }, url: { type: 'string' }, context: { type: 'string' }, remove: { type: 'boolean' } },
@@ -125,7 +128,7 @@ const commands = {
       const evidence = await collect(config, week)
       evidence.warnings.forEach((w) => say(`Warning: ${w}`))
       const to = service && { service: service.name, address: service.host, model: service.model, articleModel: service.articleModel, privateWork: service.private }
-      return print(JSON.stringify({ to, week: evidence.week, totals: evidence.totals, rundownRequests: rundownInputs(evidence, service), articleRequest: articleInput(evidence, service) }, null, 2))
+      return print(JSON.stringify({ to, week: evidence.week, totals: evidence.totals, rundownRequests: rundownInputs(evidence, service), articleRequest: articleInput(evidence, service, null, await sampleTexts()) }, null, 2))
     }
     if (options.scheduled) {
       const done = await store.loadJson(week.id, 'rundown.json')
@@ -173,6 +176,15 @@ const commands = {
     const drafts = await store.drafts(id)
     print(rundownMarkdown(evidence, rundown ?? { repos: [], errors: ['The rundown was not finished'], questions: [] }))
     drafts.forEach((path) => say(`Draft: ${path}`))
+  },
+
+  async samples(options) {
+    const { folder, files, skipped } = await readSamples()
+    const list = files.map((f) => ({ name: f.name, words: wordCount(f.text) }))
+    if (options.json) return print(JSON.stringify({ folder, files: list, skipped }))
+    print(list.length ? list.map((f) => `${f.name}  (${f.words} words)`).join('\n') : 'No samples yet.')
+    if (skipped.length) say(`Not used: ${skipped.join(', ')}. Weeklog reads the 5 newest .md or .txt files of 50 words or more.`)
+    say(`Put posts you wrote in ${folder}`)
   },
 
   async schedule(options, [action = 'status']) {
@@ -268,12 +280,13 @@ const commands = {
       say('Writing the article...')
       await store.saveStatus({ state: 'working', task: 'draft', week: id, step: 'Writing the article' })
       try {
-        const article = await writeArticle(evidence, answers, service)
+        const article = await writeArticle(evidence, answers, service, { samples: await sampleTexts() })
         const path = await store.saveDraft(id, articleMarkdown(article))
-        await store.saveStatus({ state: 'draft', task: 'draft', week: id, path, words: article.words, gaps: article.gaps.length })
+        await store.saveStatus({ state: 'draft', task: 'draft', week: id, path, words: article.words, gaps: article.gaps.length, repeated: article.repeated.length })
         print(path)
         say(`${article.words} words, ${article.gaps.length} gaps to fill in.`)
         article.gaps.forEach((g) => say(`  ${clean(g)}`))
+        if (article.repeated.length) say(`Check these, which are also in your samples: ${clean(article.repeated.map((r) => `"${r}"`).join(', '))}`)
         if (article.removed.length) say(`Links that were not in your week were removed: ${clean(article.removed.join(', '))}`)
       } catch (error) {
         await store.saveStatus({ state: 'problem', task: 'draft', week: id, error: error.message })
@@ -293,6 +306,8 @@ async function waitForGithub() {
     await new Promise((resolve) => setTimeout(resolve, pause))
   }
 }
+
+const sampleTexts = async () => (await readSamples()).files.map((f) => f.text)
 
 function aiChange(service, options) {
   const change = {}

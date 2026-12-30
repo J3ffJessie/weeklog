@@ -1,6 +1,7 @@
 // Builds what the AI is given. Nothing else in weeklog decides what leaves the
 // machine, so the rules about private work can be read and tested here.
 const ARTICLE_DIFF_LIMIT = 100_000
+const SAMPLES_LIMIT = 24_000
 
 function forAi(item, diff = item.diff) {
   const out = { id: item.id, type: item.type, date: item.date.slice(0, 10), title: item.title }
@@ -11,6 +12,13 @@ function forAi(item, diff = item.diff) {
   if (item.files?.length) out.files = item.files.map((f) => `${f.path} +${f.add} -${f.del}`)
   if (diff) out.changes = diff
   return out
+}
+
+// Cut at the end of a paragraph, unless that would lose half of it.
+function shorten(text, length) {
+  if (text.length <= length) return text
+  const end = text.lastIndexOf('\n\n', length)
+  return text.slice(0, end > length / 2 ? end : length)
 }
 
 const sizeOf = (value) => JSON.stringify(value, null, 1).length
@@ -61,7 +69,8 @@ export function rundownInputs(evidence, service) {
 // Whether anything may feed an article, without building the request.
 export const mayDraft = (evidence, service) => service !== null && evidence.repos.some((r) => r.items.some((i) => i.article === true && maySend(i, service)))
 
-export function articleInput(evidence, service, answers = null) {
+// samples: the user's own past writing, given for the article alone.
+export function articleInput(evidence, service, answers = null, samples = []) {
   if (!service) return null
   let left = ARTICLE_DIFF_LIMIT
   const repos = []
@@ -74,8 +83,13 @@ export function articleInput(evidence, service, answers = null) {
     if (items.length) repos.push({ repo: repo.name, items })
   }
   if (!repos.length) return null
-  if (service.limit) fit(repos, service.limit - (answers ? sizeOf(answers) : 0))
+  // A model that reads little gets less of the samples too: the week matters more.
+  // Each sample gets the same share, so that every one listed as used is.
+  const share = Math.floor(Math.min(SAMPLES_LIMIT, service.limit ? service.limit / 4 : Infinity) / samples.length)
+  const style = samples.map((text) => shorten(text, share))
+  if (service.limit) fit(repos, service.limit - (answers ? sizeOf(answers) : 0) - (style.length ? sizeOf(style) : 0))
   const input = { week: { from: evidence.week.start.slice(0, 10), to: evidence.week.end.slice(0, 10) }, repos }
   if (answers) input.answers = answers
+  if (style.length) input.styleSamples = style
   return input
 }

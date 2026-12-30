@@ -4,7 +4,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "PanelModel.js" as Model
 
-// The AI, the weekly schedule, and which repos may feed articles.
+// The AI, writing samples, the weekly schedule, and which repos may feed articles.
 Column {
   id: root
 
@@ -33,6 +33,23 @@ Column {
   Note { visible: root.host.errorText !== ""; text: root.host.errorText; color: Commons.Color.urgent; opacity: 1 }
 
   AiSetup { width: root.width; host: root.host; strings: root.strings }
+
+  Heading { visible: root.host.samples !== null; text: root.strings.t("samples.title") }
+  Note { visible: root.host.samples !== null; text: root.strings.t("samples.text") }
+  Note {
+    visible: root.host.samples !== null
+    text: !root.host.samples ? "" : root.host.samples.files.length ? root.strings.t("samples.using").arg(root.host.samples.files.map(function(f) { return f.name }).join(", ")) : root.strings.t("samples.empty")
+  }
+  Note { visible: root.host.samples !== null && root.host.samples.skipped.length > 0; text: root.host.samples ? root.strings.t("samples.skipped").arg(root.host.samples.skipped.join(", ")) : "" }
+  Button {
+    visible: root.host.samples !== null
+    focusable: true
+    bordered: true
+    foreground: root.foreground
+    fontFamily: root.fontFamily
+    text: root.strings.t("button.samples")
+    onClicked: root.host.openSamples()
+  }
 
   SwitchRow {
     foreground: root.foreground

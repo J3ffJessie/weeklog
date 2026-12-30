@@ -1,5 +1,6 @@
 import { ask as askService } from './ai.mjs'
 import { articleInput, rundownInputs } from './requests.mjs'
+import { repeated } from './samples.mjs'
 
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim()
 
@@ -54,12 +55,13 @@ export async function writeRundown(evidence, service, { ask = askService, step =
   return { v: 1, week: evidence.week.id, ai: service && { id: service.id, name: service.name }, repos, questions, errors, dropped, cost }
 }
 
-export async function writeArticle(evidence, answers, service, { ask = askService } = {}) {
-  const input = articleInput(evidence, service, answers)
+export async function writeArticle(evidence, answers, service, { samples = [], ask = askService } = {}) {
+  const input = articleInput(evidence, service, answers, samples)
   if (!input) return null
   const { output, cost } = await ask('article', input, service)
   const { body, removed } = checkLinks(output.body, allowedLinks(input))
-  return { title: oneLine(output.title).replace(/^#+\s*/, ''), body: body.trim(), removed, cost, words: wordCount(body), gaps: body.match(/\[Fill in:[^\]]*\]/gi) ?? [] }
+  const { styleSamples = [], ...material } = input
+  return { styled: styleSamples.length, repeated: repeated(body, styleSamples, JSON.stringify(material).replace(/\\n/g, ' ')), title: oneLine(output.title).replace(/^#+\s*/, ''), body: body.trim(), removed, cost, words: wordCount(body), gaps: body.match(/\[Fill in:[^\]]*\]/gi) ?? [] }
 }
 
 const URL_SHAPE = /https?:\/\/[^\s<>()\[\]"'`]+/g
