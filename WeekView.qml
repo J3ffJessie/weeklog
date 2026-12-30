@@ -185,7 +185,7 @@ Column {
 
   // ---- The questions
 
-  Note { visible: root.hasWeek && root.view.repos.length > 0 && !root.view.canDraft && root.view.ai !== null; text: root.strings.t("article.none") }
+  Note { visible: root.hasWeek && root.view.repos.length > 0 && !root.view.canDraft && root.view.ai !== null; text: root.strings.t(root.hasWeek && root.view.outdated ? "article.outdated" : "article.none") }
 
   Column {
     visible: root.hasWeek && root.view.canDraft

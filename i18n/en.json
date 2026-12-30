@@ -27,6 +27,7 @@
   "questions.note": "Your answers go into a public draft. Leave any of them empty.",
   "questions.placeholder": "Your answer",
   "article.none": "Nothing from this week may feed an article. Setup lets you change that.",
+  "article.outdated": "This week was collected by an earlier version of Weeklog, which was less strict about what is public. Collect it again to write an article.",
   "draft.title": "Draft %1",
   "draft.untitled": "Untitled",
   "draft.words": { "one": "%1 word", "other": "%1 words" },

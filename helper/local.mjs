@@ -10,7 +10,9 @@ const SAFE = ['--no-pager', '-c', 'core.fsmonitor=false', '-c', 'log.showSignatu
 const PATCH = ['--no-ext-diff', '--no-textconv', '--no-renames', '--no-color']
 
 export async function git(path, args, options = {}) {
-  const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C.UTF-8' }
+  // Replacements and grafts let a clone show other contents or parents for a
+  // commit than the ones its ID stands for, and so than what was published.
+  const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1', GIT_GRAFT_FILE: '/dev/null', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C.UTF-8' }
   for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[name]
   const result = await run('git', [...SAFE, '-C', path, ...args], { env, timeout: 60_000, ...options })
   if (!result.ok && !options.allowFailure) throw new Error(`git ${args[0]} failed in ${path}: ${result.failure ?? result.stderr}`)
@@ -83,7 +85,8 @@ function parseNumstat(text) {
   })
 }
 
-// Commits that the given remotes had when this clone last heard from them.
+// Commits that the given remotes had when this clone last heard from them. Only
+// a hint: the address of the remote may have changed since.
 export async function pushedCommits(path, remoteNames, week) {
   const refs = []
   for (const name of remoteNames) {
@@ -93,6 +96,18 @@ export async function pushedCommits(path, remoteNames, week) {
   if (!refs.length) return new Set()
   const text = await git(path, ['rev-list', `--since-as-filter=${week.start.toISOString()}`, '--stdin'], { input: refs.join('\n') + '\n', allowFailure: true })
   return new Set(text.split('\n').filter(Boolean))
+}
+
+// The given commits and all before them, as far as this clone has them. An ID
+// fixes the whole history of a commit, so this holds wherever the clone came from.
+export async function reachableFrom(path, shas, week) {
+  const asked = shas.filter((sha) => /^[0-9a-f]{40,64}$/.test(sha))
+  if (!asked.length) return []
+  const check = await git(path, ['cat-file', '--batch-check=%(objectname) %(objecttype)'], { input: asked.join('\n') + '\n', allowFailure: true })
+  const here = check.split('\n').filter((line) => line.endsWith(' commit')).map((line) => line.split(' ')[0])
+  if (!here.length) return []
+  const text = await git(path, ['rev-list', `--since-as-filter=${week.start.toISOString()}`, '--stdin'], { input: here.join('\n') + '\n', allowFailure: true })
+  return text.split('\n').filter(Boolean)
 }
 
 export async function lastFetch(path) {

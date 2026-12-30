@@ -17,7 +17,7 @@ import { viewer } from './github.mjs'
 import * as schedule from './schedule.mjs'
 import * as store from './store.mjs'
 import { start } from './jobs.mjs'
-import { panelView, withdraw } from './view.mjs'
+import { outdated, panelView, withdraw } from './view.mjs'
 import { run as runProgram } from './exec.mjs'
 import { lastDays, lastWeek, parseDate, weekOf } from './week.mjs'
 
@@ -134,7 +134,7 @@ const commands = {
     if (options.scheduled) {
       const done = await store.loadJson(week.id, 'rundown.json')
       const saved = done && !done.errors.length && await store.loadJson(week.id, 'evidence.json')
-      if (saved && !saved.partial && Date.parse(saved.savedAt) >= week.end.getTime()) {
+      if (saved && !outdated(saved) && !saved.partial && Date.parse(saved.savedAt) >= week.end.getTime()) {
         say('This week was collected already.')
         return store.withLock(() => writeWeekly(week.id, withdraw(saved, config), config, service))
       }
@@ -281,6 +281,7 @@ const commands = {
     withdraw(evidence, config)
     const service = chosenService(config)
     if (!service) throw new Error('No AI is chosen. Choose one in Setup, or with: weeklog ai use <service>')
+    if (outdated(evidence)) throw new Error('This week was collected by an earlier version of weeklog, which was less strict about what is public. Collect it again first')
     if (!mayDraft(evidence, service)) throw new Error('Nothing from this week may feed an article. Change that with: weeklog repo <name> --article on, then run again')
     const questions = rundown?.questions ?? []
     const answers = options['saved-answers'] ? (await store.loadJson(id, 'answers.json')) ?? [] : await readAnswers(options, questions)

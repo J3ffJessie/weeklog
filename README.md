@@ -185,7 +185,7 @@ In a test with Codex 0.180, every attempt to run code, read a file elsewhere or 
 - No tools are offered to any AI, except that Codex names its own, [switched off and fenced in](#codex-and-its-tools).
 - API keys are kept in the system keyring, tied to one address. They are never written to a file or put on a command line.
 - Addresses must use https, unless they are on this computer. Redirects are not followed.
-- A repo counts as public only when GitHub says so during that run.
+- A commit counts as public only when GitHub says, during that run, that the repo is public and that one of its branches holds the commit. What your clone remembers of a remote is not trusted, since the remote's address may have changed. If GitHub cannot confirm it, the commit is treated as private.
 - The article is written from permitted commits, never from the rundown, which can mention private work.
 - With the weekly switches on, the rundown and the article are sent without asking you each time, by the same rules.
 - Your answers to the questions do go into the article.

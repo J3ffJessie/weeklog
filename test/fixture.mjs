@@ -39,7 +39,15 @@ export function fixture(t, github = {}) {
       fx.git(repo, ['commit', '-q', '--allow-empty', '-m', message], { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date, ...(email && { GIT_AUTHOR_EMAIL: email }) })
       return fx.git(repo, ['rev-parse', 'HEAD'])
     },
-    push: (repo, remote = 'origin', branch = 'main') => fx.git(repo, ['update-ref', `refs/remotes/${remote}/${branch}`, 'HEAD']),
+    // Updates the clone's record of the remote, and what the stand-in for GitHub has.
+    push(repo, remote = 'origin', branch = 'main') {
+      fx.git(repo, ['update-ref', `refs/remotes/${remote}/${branch}`, 'HEAD'])
+      const name = fx.git(repo, ['remote', 'get-url', remote]).replace(/^https:\/\/github\.com\/|\.git$/g, '').toLowerCase()
+      const path = join(root, 'heads.json')
+      const all = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {}
+      all[name] = { ...all[name], [branch]: { oid: fx.git(repo, ['rev-parse', 'HEAD']), history: fx.git(repo, ['rev-list', 'HEAD']).split('\n') } }
+      writeFileSync(path, JSON.stringify(all))
+    },
     run: (args, { input = '', env: extra } = {}) => new Promise((resolve) => {
       const child = spawn(process.execPath, [CLI, ...args], { env: { ...env, ...extra } })
       let out = '', err = ''

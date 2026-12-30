@@ -1,6 +1,6 @@
 import { each } from './exec.mjs'
 import * as github from './github.mjs'
-import { cleanPatch, clip, describeRepo, findRepos, git, lastFetch, pushedCommits, readCommits, readDiff } from './local.mjs'
+import { cleanPatch, clip, describeRepo, findRepos, git, lastFetch, pushedCommits, reachableFrom, readCommits, readDiff } from './local.mjs'
 import { mayShowDiff, redact, withoutTrailers } from './redact.mjs'
 import { homedir } from 'node:os'
 
@@ -9,6 +9,8 @@ const THIN_DIFF = 12_000
 const EXPLAINED_DIFF = 3_000
 const BODY_LIMIT = 4_000
 const FILES_LISTED = 40
+// 2: public means that GitHub confirmed it, not only that the clone says so.
+export const EVIDENCE_VERSION = 2
 
 const lower = (s) => s.toLowerCase()
 const short = (path) => path.startsWith(homedir() + '/') ? '~' + path.slice(homedir().length) : path
@@ -52,15 +54,17 @@ export async function collect(config, week) {
   const global = (await git(homedir(), ['config', '--global', 'user.email'], { allowFailure: true })).trim().toLowerCase()
 
   const commits = [] // one per copy found; merged below
+  const claims = new Map() // public repo -> commits that may be in it
+  const claim = (name, sha) => claims.set(name, (claims.get(name) ?? new Set()).add(sha))
   for (const repo of repos) {
     try {
       const emails = new Set([...extra, global, repo.email].filter(Boolean))
       const found = await readCommits(repo.path, week, emails)
-      const links = new Map() // commit -> public repo it was pushed to
+      const mine = new Set(found.map((c) => c.sha))
       for (const { remote, name } of found.length ? repo.publicRemotes : []) {
-        for (const sha of await pushedCommits(repo.path, [remote], week)) if (!links.has(sha)) links.set(sha, name)
+        for (const sha of await pushedCommits(repo.path, [remote], week)) if (mine.has(sha)) claim(name, sha)
       }
-      for (const c of found) commits.push({ ...c, repo: repo.name, path: repo.path, publicIn: links.get(c.sha) ?? null })
+      for (const c of found) commits.push({ ...c, repo: repo.name, path: repo.path, publicIn: null })
     } catch (error) {
       warnings.push(`${short(repo.path)} could not be read: ${redact(error.message)}`)
     }
@@ -82,18 +86,25 @@ export async function collect(config, week) {
     let facts = new Map()
     if (names.length) facts = await attempt('repo visibility', () => github.repoFacts(names))
     if (Array.isArray(facts)) facts = new Map()
-    const local = new Map(commits.map((c) => [c.sha, c]))
+    const local = new Set(commits.map((c) => c.sha))
     const only = []
     for (const c of remote) {
       const fact = facts.get(lower(c.repo))
-      const publicIn = fact?.visibility === 'PUBLIC' ? fact.name : null
-      const copy = local.get(c.sha)
-      if (copy) copy.publicIn ??= publicIn
-      else only.push({ ...c, repo: fact?.name ?? c.repo, visibility: fact ? lower(fact.visibility) : 'unknown', path: null, publicIn })
+      if (fact?.visibility === 'PUBLIC') claim(fact.name, c.sha)
+      if (!local.has(c.sha)) only.push({ ...c, repo: fact?.name ?? c.repo, visibility: fact ? lower(fact.visibility) : 'unknown', path: null, publicIn: null })
     }
     const unread = await github.commitDetails(only)
     if (unread) warnings.push(`${unread} commits found only on GitHub are listed without their files.`)
     commits.push(...only)
+  }
+
+  for (const [name, shas] of claims) {
+    try {
+      const confirmed = await confirmPublic(name, shas, commits, week)
+      for (const c of commits) if (confirmed.has(c.sha)) c.publicIn ??= name
+    } catch (error) {
+      warnings.push(`GitHub did not say what is public in ${name} (${error.message}). Its commits are treated as private.`)
+    }
   }
 
   // A commit in a pull request to a public repo is public even if this clone never fetched it.
@@ -162,7 +173,24 @@ export async function collect(config, week) {
     for (const path of g.paths) fetched.push({ path: short(path), at: await lastFetch(path) })
     result.push({ name: g.name, aliases: [...g.aliases], visibility: g.visibility, article: setting.article, local: fetched, items })
   }
-  return { v: 1, week: { id: week.id, start: week.start.toISOString(), end: week.end.toISOString() }, partial: warnings.length > 0, warnings, totals: totals(result), repos: result }
+  return { v: EVIDENCE_VERSION, week: { id: week.id, start: week.start.toISOString(), end: week.end.toISOString() }, partial: warnings.length > 0, warnings, totals: totals(result), repos: result }
+}
+
+// A commit is public only if a branch that the public repo has now leads to it.
+// What a clone remembers of a remote is not enough: the address may have been
+// changed, or the repo replaced, emptied or made private. Whatever cannot be
+// confirmed stays private.
+async function confirmPublic(name, shas, commits, week) {
+  const heads = await github.publicHeads(name)
+  const confirmed = new Set()
+  if (!heads.length) return confirmed
+  for (const path of new Set(commits.filter((c) => c.path && shas.has(c.sha)).map((c) => c.path))) {
+    for (const sha of await reachableFrom(path, heads, week)) if (shas.has(sha)) confirmed.add(sha)
+  }
+  // Branches this clone has not fetched, and commits it does not have.
+  const left = new Set([...shas].filter((sha) => !confirmed.has(sha)))
+  if (left.size) for (const sha of await github.inHistory(name, heads, week.start, left)) confirmed.add(sha)
+  return confirmed
 }
 
 function remoteDiff(commit, limit) {

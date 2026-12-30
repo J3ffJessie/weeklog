@@ -53,6 +53,50 @@ export async function repoFacts(names) {
   return facts
 }
 
+const splitName = (full) => { const [owner, name] = full.split('/'); return { owner, name } }
+
+// The newest commit of every branch a repo has now, or none if it is not public now.
+export async function publicHeads(full) {
+  const heads = new Set()
+  let after = null
+  for (let page = 0; page < 20; page++) {
+    const { repository: repo } = await graphql(`query Heads($owner: String!, $name: String!, $after: String) { repository(owner: $owner, name: $name) { visibility
+      refs(refPrefix: "refs/heads/", first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { target { oid } } } } }`, { ...splitName(full), after })
+    if (repo?.visibility !== 'PUBLIC' || !repo.refs) return []
+    for (const n of repo.refs.nodes) if (n?.target?.oid) heads.add(n.target.oid)
+    if (!repo.refs.pageInfo.hasNextPage) break
+    after = repo.refs.pageInfo.endCursor
+  }
+  return [...heads]
+}
+
+// Which of the wanted commits are in the history of these branches, by GitHub's
+// account. Asking for a commit by its ID alone would not do: GitHub also answers
+// for commits that are only in a fork, or on no branch any more. Beyond the
+// limits a commit is not found, and so not public.
+export async function inHistory(full, heads, since, wanted) {
+  const found = new Set()
+  let open = heads.slice(0, 200).map((oid) => ({ oid, after: null }))
+  for (let round = 0; round < 10 && open.length && found.size < wanted.size; round++) {
+    const next = []
+    for (let at = 0; at < open.length && found.size < wanted.size; at += 20) {
+      const batch = open.slice(at, at + 20)
+      const fields = batch.map(({ oid, after }, i) => `h${i}: object(oid: ${JSON.stringify(oid)}) { ... on Commit {
+        history(first: 100, since: $since${after ? `, after: ${JSON.stringify(after)}` : ''}) { pageInfo { hasNextPage endCursor } nodes { oid } } } }`)
+      const { repository: repo } = await graphql(`query Recent($owner: String!, $name: String!, $since: GitTimestamp) { repository(owner: $owner, name: $name) { visibility ${fields.join('\n')} } }`,
+        { ...splitName(full), since: seconds(since) })
+      if (repo?.visibility !== 'PUBLIC') return new Set()
+      batch.forEach(({ oid }, i) => {
+        const history = repo[`h${i}`]?.history
+        for (const n of history?.nodes ?? []) if (wanted.has(n.oid)) found.add(n.oid)
+        if (history?.pageInfo.hasNextPage) next.push({ oid, after: history.pageInfo.endCursor })
+      })
+    }
+    open = next
+  }
+  return found
+}
+
 async function search(name, query, fields) {
   const nodes = []
   let after = null

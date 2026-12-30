@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { settingFor } from './evidence.mjs'
+import { EVIDENCE_VERSION, settingFor } from './evidence.mjs'
 import { mayDraft } from './requests.mjs'
 import { wordCount } from './write.mjs'
 import { chosenService } from './services.mjs'
@@ -8,9 +8,13 @@ import * as store from './store.mjs'
 
 const ITEMS_SHOWN = 10
 
+export const outdated = (evidence) => !(evidence.v >= EVIDENCE_VERSION)
+
 // Permissions may have been withdrawn since the evidence was collected. New
 // ones wait for the next run, which reads what they allow.
 export function withdraw(evidence, config) {
+  // Earlier versions called some commits public without asking GitHub.
+  if (outdated(evidence)) evidence.repos.forEach((repo) => repo.items.forEach((i) => { i.public = false; i.article = false }))
   for (const repo of evidence.repos) {
     const setting = settingFor(config, repo.aliases ?? [repo.name])
     if (setting.ignore || setting.article === false) repo.items.forEach((i) => { i.article = false })
@@ -53,7 +57,7 @@ export async function panelView(week) {
     }),
     errors: rundown?.errors ?? [],
     questions: (rundown?.questions ?? []).map((question) => ({ question, answer: saved.find((a) => a.question === question)?.answer ?? '' })),
-    canDraft: mayDraft(evidence, service), rundownPath: rundown ? join(store.weekDir(id), 'rundown.md') : null,
+    canDraft: mayDraft(evidence, service), outdated: outdated(evidence), rundownPath: rundown ? join(store.weekDir(id), 'rundown.md') : null,
     draft: drafts.length ? await readDraft(drafts.at(-1)) : null, drafts: drafts.length,
   }
 }
