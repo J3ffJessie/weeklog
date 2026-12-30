@@ -38,7 +38,7 @@
   "button.copy": "Copy",
   "button.copied": "Copied",
   "button.rundown": "Full rundown",
-  "button.repos": "Setup",
+  "button.setup": "Setup",
   "button.back": "Back",
   "button.retry": "Try again",
   "schedule.title": "Write a rundown every %1 at %2",

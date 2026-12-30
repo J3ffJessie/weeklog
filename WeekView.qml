@@ -181,7 +181,6 @@ Column {
     spacing: Style.space(8)
     Action { visible: root.hasWeek && root.view.rundownPath !== null; text: root.strings.t("button.rundown"); onClicked: root.host.edit(root.view.rundownPath) }
     Action { visible: !root.host.working; text: root.strings.t("button.collect"); onClicked: root.host.collect() }
-    Action { text: root.strings.t("button.repos"); onClicked: root.host.showSetup() }
   }
 
   // ---- The questions

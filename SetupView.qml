@@ -85,13 +85,4 @@ Column {
       onToggled: root.host.toggleRepo(modelData)
     }
   }
-
-  Button {
-    focusable: true
-    bordered: true
-    foreground: root.foreground
-    fontFamily: root.fontFamily
-    text: root.strings.t("button.back")
-    onClicked: root.host.showWeek()
-  }
 }

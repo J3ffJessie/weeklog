@@ -10,7 +10,7 @@ FocusScope {
   required property var strings
   readonly property alias scroll: scroll
 
-  implicitHeight: title.height + Style.space(12) + pages.implicitHeight + Style.space(10) + hint.height
+  implicitHeight: header.height + Style.space(12) + pages.implicitHeight + Style.space(10) + hint.height
   focus: true
 
   function scrollBy(distance) {
@@ -46,19 +46,39 @@ FocusScope {
     event.accepted = true
   }
 
-  Label {
-    id: title
+  // Stays in place while the page scrolls.
+  Item {
+    id: header
     width: parent.width
-    text: root.host.weekTitle()
-    color: root.host.contentForeground
-    font.family: root.host.contentFontFamily
-    font.pixelSize: Style.font.title
-    font.bold: true
+    height: Math.max(title.implicitHeight, setup.implicitHeight)
+
+    Label {
+      id: title
+      anchors.verticalCenter: parent.verticalCenter
+      width: parent.width - setup.width - Style.space(12)
+      text: root.host.weekTitle()
+      color: root.host.contentForeground
+      font.family: root.host.contentFontFamily
+      font.pixelSize: Style.font.title
+      font.bold: true
+    }
+    Button {
+      id: setup
+      readonly property bool inside: root.host.page === "setup"
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      focusable: true
+      bordered: true
+      foreground: root.host.contentForeground
+      fontFamily: root.host.contentFontFamily
+      text: root.strings.t(inside ? "button.back" : "button.setup")
+      onClicked: inside ? root.host.showWeek() : root.host.showSetup()
+    }
   }
 
   Flickable {
     id: scroll
-    anchors.top: title.bottom
+    anchors.top: header.bottom
     anchors.topMargin: Style.space(12)
     anchors.bottom: hint.top
     anchors.bottomMargin: Style.space(10)

@@ -35,7 +35,7 @@ If you forget the switch, the timer stays but does nothing. `rm ~/.config/system
 
 ## Use
 
-Click the newspaper, choose an AI in **Setup**, then press **Collect the last 7 days**. When the icon lights up, read the rundown, answer the questions you like, and press **Write article**. The draft opens in your editor, with `[Fill in: ...]` wherever only you know the answer. Nothing is ever published.
+Click the newspaper, choose an AI in **Setup** at the top, then press **Collect the last 7 days**. When the icon lights up, read the rundown, answer the questions you like, and press **Write article**. The draft opens in your editor, with `[Fill in: ...]` wherever only you know the answer. Nothing is ever published.
 
 | Icon | |
 |---|---|
