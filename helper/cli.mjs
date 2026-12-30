@@ -36,6 +36,7 @@ const HELP = `weeklog: a weekly rundown of what you built, and a first draft of 
   weeklog ai models | check          list its models, or send it one harmless test sentence
   weeklog samples [--json]           past posts of yours that show the AI how you write, and their folder
   weeklog schedule on|off|status     write the finished week's rundown every week (Friday 16:00)
+  weeklog schedule article on|off    whether that run writes the article too
   weeklog show [--week ID] [--json]  the newest rundown, or one by its folder name
   weeklog draft [--week ID] [--answers FILE|- | --no-answers]
                                      answer the questions, then write the article
@@ -133,7 +134,10 @@ const commands = {
     if (options.scheduled) {
       const done = await store.loadJson(week.id, 'rundown.json')
       const saved = done && !done.errors.length && await store.loadJson(week.id, 'evidence.json')
-      if (saved && !saved.partial && Date.parse(saved.savedAt) >= week.end.getTime()) return say('This week was collected already.')
+      if (saved && !saved.partial && Date.parse(saved.savedAt) >= week.end.getTime()) {
+        say('This week was collected already.')
+        return store.withLock(() => writeWeekly(week.id, withdraw(saved, config), config, service))
+      }
       await waitForGithub()
     }
     await store.withLock(async () => {
@@ -155,6 +159,7 @@ const commands = {
         if (!service) say('No AI is chosen, so this is a plain list. Choose one with: weeklog ai use <service>')
         else if (mayDraft(evidence, service)) say(`Next: weeklog draft --week ${week.id}`)
         else if (evidence.repos.length) say('Nothing from this week may feed an article. See: weeklog repos')
+        if (options.scheduled && !failed && await writeWeekly(week.id, evidence, config, service)) return
         if (options.scheduled && evidence.repos.length) {
           await notify(failed ? 'Your week could not be summarised' : 'Your week is ready to read', totalsLine(evidence.totals))
         }
@@ -183,18 +188,22 @@ const commands = {
     const list = files.map((f) => ({ name: f.name, words: wordCount(f.text) }))
     if (options.json) return print(JSON.stringify({ folder, files: list, skipped }))
     print(list.length ? list.map((f) => `${f.name}  (${f.words} words)`).join('\n') : 'No samples yet.')
-    if (skipped.length) say(`Not used: ${skipped.join(', ')}. Weeklog reads the 5 newest .md or .txt files of 50 words or more.`)
+    if (skipped.length) say(`Not used: ${skipped.join(', ')}. Weeklog reads the 5 newest plain text files (.md, .txt or no ending) of 50 words or more.`)
     say(`Put posts you wrote in ${folder}`)
   },
 
-  async schedule(options, [action = 'status']) {
-    const { week } = await store.loadConfig()
+  async schedule(options, [action = 'status', value]) {
+    if (action === 'article') {
+      if (!['on', 'off'].includes(value)) throw new Error('schedule article takes on or off')
+      await store.setWeeklyArticle(value === 'on')
+    }
+    const { week, weeklyArticle } = await store.loadConfig()
     if (action === 'on') await schedule.on(week)
     else if (action === 'off') await schedule.off()
-    else if (action !== 'status') throw new Error('schedule takes on, off or status')
-    const now = await schedule.status(week)
+    else if (!['status', 'article'].includes(action)) throw new Error('schedule takes on, off, status or article')
+    const now = { ...await schedule.status(week), article: weeklyArticle === true }
     if (options.json) return print(JSON.stringify(now))
-    print(now.on ? `On. Next run: ${now.next ? new Date(now.next).toLocaleString() : 'not known'}` : 'Off')
+    print(now.on ? `On. Next run: ${now.next ? new Date(now.next).toLocaleString() : 'not known'}, ${now.article ? 'with' : 'without'} an article` : 'Off')
   },
 
   async ai(options, [action = 'status', value]) {
@@ -277,23 +286,43 @@ const commands = {
     const answers = options['saved-answers'] ? (await store.loadJson(id, 'answers.json')) ?? [] : await readAnswers(options, questions)
     await store.withLock(async () => {
       if (!options['no-answers']) await store.saveJson(id, 'answers.json', answers) // before anything can fail
-      say('Writing the article...')
-      await store.saveStatus({ state: 'working', task: 'draft', week: id, step: 'Writing the article' })
-      try {
-        const article = await writeArticle(evidence, answers, service, { samples: await sampleTexts() })
-        const path = await store.saveDraft(id, articleMarkdown(article))
-        await store.saveStatus({ state: 'draft', task: 'draft', week: id, path, words: article.words, gaps: article.gaps.length, repeated: article.repeated.length })
-        print(path)
-        say(`${article.words} words, ${article.gaps.length} gaps to fill in.`)
-        article.gaps.forEach((g) => say(`  ${clean(g)}`))
-        if (article.repeated.length) say(`Check these, which are also in your samples: ${clean(article.repeated.map((r) => `"${r}"`).join(', '))}`)
-        if (article.removed.length) say(`Links that were not in your week were removed: ${clean(article.removed.join(', '))}`)
-      } catch (error) {
-        await store.saveStatus({ state: 'problem', task: 'draft', week: id, error: error.message })
-        throw error
-      }
+      await writeDraft(id, evidence, answers, service)
     })
   },
+}
+
+// Called with the lock held. Saves a new draft and says what to look at.
+async function writeDraft(id, evidence, answers, service) {
+  say('Writing the article...')
+  await store.saveStatus({ state: 'working', task: 'draft', week: id, step: 'Writing the article' })
+  try {
+    const article = await writeArticle(evidence, answers, service, { samples: await sampleTexts() })
+    const path = await store.saveDraft(id, articleMarkdown(article))
+    await store.saveStatus({ state: 'draft', task: 'draft', week: id, path, words: article.words, gaps: article.gaps.length, repeated: article.repeated.length })
+    print(path)
+    say(`${article.words} words, ${article.gaps.length} gaps to fill in.`)
+    article.gaps.forEach((g) => say(`  ${clean(g)}`))
+    if (article.repeated.length) say(`Check these, which are also in your samples: ${clean(article.repeated.map((r) => `"${r}"`).join(', '))}`)
+    if (article.removed.length) say(`Links that were not in your week were removed: ${clean(article.removed.join(', '))}`)
+  } catch (error) {
+    await store.saveStatus({ state: 'problem', task: 'draft', week: id, error: error.message })
+    throw error
+  }
+}
+
+// The weekly run's own article, where the user switched that on. One is enough:
+// more are written only when asked for.
+async function writeWeekly(id, evidence, config, service) {
+  if (!config.weeklyArticle || !mayDraft(evidence, service) || (await store.drafts(id)).length) return false
+  try {
+    await writeDraft(id, evidence, (await store.loadJson(id, 'answers.json')) ?? [], service)
+    await notify('Your week and a first draft are ready', totalsLine(evidence.totals))
+  } catch (error) {
+    say(`The article could not be written: ${error.message}`)
+    await notify('Your article could not be written', 'The rundown is ready. Open weeklog to see why and try again')
+    process.exitCode = 1
+  }
+  return true
 }
 
 // After a start or a wake-up the network, or the keyring that holds the GitHub

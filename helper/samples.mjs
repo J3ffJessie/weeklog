@@ -17,14 +17,20 @@ export async function readSamples() {
   for (const name of (await readdir(folder())).filter((n) => !n.startsWith('.')).sort()) {
     const path = join(folder(), name)
     const info = await stat(path).catch(() => null)
-    if (!info?.isFile() || !/\.(md|markdown|mdx|txt)$/i.test(name) || info.size > MOST_BYTES) { skipped.push(name); continue }
-    const text = prose(await readFile(path, 'utf8'))
-    if (wordsIn(text).length < 50) { skipped.push(name); continue } // too short to show a style
+    if (!info?.isFile() || !/^[^.]+$|\.(md|markdown|mdx|txt)$/i.test(name) || info.size > MOST_BYTES) { skipped.push(name); continue }
+    const text = plain(await readFile(path))
+    if (text === null || wordsIn(text).length < 50) { skipped.push(name); continue } // too short to show a style
     files.push({ name, at: info.mtimeMs, text })
   }
   files.sort((a, b) => b.at - a.at)
   skipped.push(...files.splice(MOST_FILES).map((f) => f.name))
   return { folder: folder(), files, skipped }
+}
+
+// The name may say nothing about what is inside, so the contents decide.
+function plain(bytes) {
+  if (bytes.includes(0)) return null
+  try { return prose(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) } catch { return null }
 }
 
 // What shows how someone writes: no settings block, code, addresses or secrets.

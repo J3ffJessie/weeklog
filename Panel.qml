@@ -209,7 +209,7 @@ Panel {
   }
 
   function setSchedule(action) {
-    helper.run(["schedule", action, "--json"], "", function(reply) {
+    helper.run(["schedule"].concat(action, ["--json"]), "", function(reply) {
       if (!reply.ok) { root.errorText = reply.error; root.scrollToTop(); return }
       root.schedule = reply.data
     })
@@ -220,6 +220,13 @@ Panel {
     var next = !root.schedule.on
     root.schedule = Object.assign({}, root.schedule, { on: next, next: null })
     root.setSchedule(next ? "on" : "off")
+  }
+
+  function toggleWeeklyArticle() {
+    if (!root.schedule) return
+    var next = !root.schedule.article
+    root.schedule = Object.assign({}, root.schedule, { article: next })
+    root.setSchedule(["article", next ? "on" : "off"])
   }
 
   function scrollToTop() { if (panel.loadedContent) panel.loadedContent.scroll.contentY = 0 }

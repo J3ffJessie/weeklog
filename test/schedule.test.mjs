@@ -95,6 +95,35 @@ test('failures notify, and a quiet week does not', async (t) => {
   assert.equal(notes(quiet).length, 0)
 })
 
+test('the weekly run writes one article, in the style of the samples, only where that is on', async (t) => {
+  const fx = worked(t)
+  fx.file('data/samples/post', 'STYLEMARK is how I write things. '.repeat(20))
+  assert.equal((await status(fx)).article, false)
+  await scheduled(fx)
+  assert.deepEqual(fx.requests().map((r) => r.kind), ['rundown', 'questions'])
+  assert.equal(JSON.parse((await fx.run(['schedule', 'article', 'on', '--json'])).out).article, true)
+  // The week is not collected again, but its article is still missing.
+  fx.reply({ article: 'limit' })
+  assert.equal((await scheduled(fx)).code, 1)
+  assert.match(notes(fx).at(-1).join(' '), /article could not be written/)
+  fx.reply({})
+  assert.equal((await scheduled(fx)).code, 0)
+  assert.deepEqual(fx.requests().map((r) => r.kind), ['rundown', 'questions', 'article', 'article'])
+  assert.match(fx.requests().at(-1).input, /STYLEMARK/)
+  assert.equal(fx.json('status.json').state, 'draft')
+  assert.match(notes(fx).at(-1).join(' '), /week and a first draft are ready/)
+  await scheduled(fx)
+  assert.equal(fx.requests().length, 4)
+
+  const fresh = worked(t)
+  await fresh.run(['schedule', 'article', 'on'])
+  assert.equal((await scheduled(fresh)).code, 0)
+  assert.deepEqual(fresh.requests().map((r) => r.kind), ['rundown', 'questions', 'article'])
+  assert.equal(notes(fresh).length, 1)
+  await fresh.run(['run', '--last']) // by hand it still stops at the rundown
+  assert.equal(fresh.requests().at(-1).kind, 'questions')
+})
+
 test('a run started by hand does not notify', async (t) => {
   const fx = worked(t)
   await fx.run(['run', '--last'])

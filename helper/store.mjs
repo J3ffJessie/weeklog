@@ -8,6 +8,7 @@ export const weekDir = (id) => join(home(), 'weeks', id)
 const DEFAULTS = {
   roots: ['~/Work'], depth: 3, emails: [], week: { day: 5, hour: 16 },
   models: { rundown: 'sonnet', article: 'opus' }, budget: { rundown: 1, article: 3 }, repos: {},
+  weeklyArticle: false, // whether the weekly run writes the article too
   ai: { use: null, services: {} }, // nothing is sent until the user chooses
 }
 
@@ -39,6 +40,7 @@ async function change(edit) {
 }
 
 export const setRepo = (name, values) => change((saved) => { saved.repos = { ...saved.repos, [name]: { ...saved.repos?.[name], ...values } } })
+export const setWeeklyArticle = (on) => change((saved) => { saved.weeklyArticle = on })
 export const useAi = (id) => change((saved) => { saved.ai = { ...saved.ai, use: id } })
 export const setAi = (id, values) => change((saved) => { saved.ai = { ...saved.ai, services: { ...saved.ai?.services, [id]: { ...saved.ai?.services?.[id], ...values } } } })
 

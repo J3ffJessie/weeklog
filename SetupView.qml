@@ -60,6 +60,15 @@ Column {
     checked: root.host.schedule !== null && root.host.schedule.on
     onToggled: root.host.toggleSchedule()
   }
+  SwitchRow {
+    foreground: root.foreground
+    fontFamily: root.fontFamily
+    visible: root.host.schedule !== null && root.host.schedule.on
+    title: root.strings.t("schedule.article")
+    note: root.strings.t("schedule.articleNote")
+    checked: root.host.schedule !== null && root.host.schedule.article === true
+    onToggled: root.host.toggleWeeklyArticle()
+  }
 
   Heading { text: root.strings.t("setup.repos") }
   Note { text: root.strings.t("setup.text") }

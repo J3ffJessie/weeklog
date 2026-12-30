@@ -2,6 +2,11 @@
 
 A weekly rundown of what you built, taken from your local git repos and GitHub, and a first draft of a blog post about it. An icon in the [Omarchy](https://omarchy.org) bar lights up when there is something to read.
 
+- **Your choice of AI:** Claude Code, Codex, Ollama on your own computer, OpenAI, Google Gemini, OpenRouter or a similar service. Or none, for a plain list.
+- **Your style:** give it a few posts you wrote, and drafts follow how you write.
+- **Every week, if you like:** the rundown, and the article too, ready on Friday afternoon.
+- **Private by default:** nothing is sent until you choose an AI, and private work stays home until you allow it.
+
 ![The Weeklog panel, with an example week](preview.png)
 
 ## Install
@@ -10,18 +15,27 @@ A weekly rundown of what you built, taken from your local git repos and GitHub, 
 omarchy plugin add https://github.com/J3ffJessie/weeklog.git --enable
 ```
 
-It needs, all of them signed in or installed already:
+It needs:
 
 - Node 24 or later (Omarchy's `nodejs` package works) and git 2.37 or later
 - [`gh`](https://cli.github.com), signed in to GitHub
-- An AI to write with: Claude Code, Codex, Ollama on your own computer, or an API key for OpenAI, Google Gemini, OpenRouter or a similar service. See [Choosing an AI](#choosing-an-ai)
+- An AI to write with, signed in or with an API key. See [Choosing an AI](#choosing-an-ai). Without one you still get the plain list
 - `secret-tool` from `libsecret`, only for API keys
 
-Weeklog looks for repos in `~/Work`. For other folders, write this to `~/.local/share/weeklog/config.json`:
+Weeklog looks for repos in `~/Work`. For other folders, add `roots` to `~/.local/share/weeklog/config.json`. Create the file if it is not there, and keep what is in it if it is:
 
 ```json
 { "roots": ["~/Projects", "~/src"] }
 ```
+
+## Update
+
+```
+omarchy plugin update io.github.j3ffjessie.weeklog
+omarchy restart shell
+```
+
+Without the restart, the bar goes on showing the old version. Your settings, rundowns and drafts are kept.
 
 ## Remove
 
@@ -31,11 +45,11 @@ Switch the weekly rundown off in Setup first, if it is on. Then:
 omarchy plugin remove io.github.j3ffjessie.weeklog
 ```
 
-If you forget the switch, the timer stays but does nothing. `rm ~/.config/systemd/user/weeklog.{timer,service}` clears it away. Your rundowns and drafts are kept in `~/.local/share/weeklog/`.
+If you forget the switch, the timer stays but does nothing. `rm ~/.config/systemd/user/weeklog.{timer,service}` clears it away. Your rundowns, drafts and writing samples are kept in `~/.local/share/weeklog/`. API keys stay in the system keyring unless you press **Remove the key** in Setup first.
 
 ## Use
 
-Click the newspaper, choose an AI in **Setup** at the top, then press **Collect the last 7 days**. When the icon lights up, read the rundown, answer the questions you like, and press **Write article**. The draft opens in your editor, with `[Fill in: ...]` wherever only you know the answer. Nothing is ever published.
+Click the newspaper, choose an AI in **Setup** at the top right, go **Back**, then press **Collect the last 7 days**. When the icon lights up, read the rundown, answer the questions you like, and press **Write article**. The panel then shows the draft, to open in your editor or copy. It says `[Fill in: ...]` wherever only you know the answer. Nothing is ever published.
 
 | Icon | |
 |---|---|
@@ -46,15 +60,25 @@ Click the newspaper, choose an AI in **Setup** at the top, then press **Collect 
 
 Everything works by keyboard: Tab moves, Enter presses, the arrows scroll and Esc closes. What you type is kept when the panel closes. Work goes on if you close the panel or the shell restarts.
 
+![Setup, where you choose the AI, the writing style and the weekly schedule](setup.png)
+
 ### Your writing style
 
-Drafts can follow how you write. **Setup** has a button that opens `~/.local/share/weeklog/samples/`: put up to five posts you wrote there, as `.md` or `.txt` files. If there are more, the newest are used. Three or so of the kind you want to write work best. Take them out again to go back to the usual voice.
+Drafts can follow how you write:
+
+1. Press **Open the folder** in **Setup**. It is `~/.local/share/weeklog/samples/`.
+2. Put in about three posts you wrote, of the kind you want to write. Plain text only: `.md`, `.txt` or no ending, and 50 words or more.
+3. Open **Setup** again to see which files are used, and which are not.
+
+Every article after that uses them. Weeklog reads the five newest files, and only the first part of very long ones. Take them out again to go back to the usual voice.
 
 The AI is told to take the style and nothing else. Links from samples are removed from the draft, and if eight or more words in a row match a sample, Weeklog tells you to check them.
 
 ### Every week
 
-**Setup** has a switch that writes a rundown every Friday at 16:00 and sends a notification. It is off until you turn it on. A run missed while the computer was off happens after the next start. If GitHub cannot be reached, it tries again for half an hour and then goes on with local work. Articles are only written when you ask.
+**Setup** has a switch that writes a rundown every Friday at 16:00 and sends a notification. It is off until you turn it on. A run missed while the computer was off happens after the next start. If GitHub cannot be reached, it tries again for half an hour and then goes on with local work.
+
+With that on, a second switch writes the article too, in your writing style if you added samples. Nobody has answered the questions at that point, so expect more `[Fill in: ...]` gaps. Answer the questions and press **Write another draft** for a fuller one. Without this switch, articles are only written when you ask.
 
 For another time, add for example `"week": { "day": 0, "hour": 18 }` to `config.json` (0 is Sunday), then switch it off and on.
 
@@ -83,6 +107,7 @@ The same command is in the plugin's folder, `~/.config/omarchy/plugins/io.github
 | `run --week 2026-12-24` | the week that holds this date |
 | `run --dry-run` | print exactly what would be sent, without sending it |
 | `schedule on\|off\|status` | the weekly rundown |
+| `schedule article on\|off` | whether the weekly run writes the article too |
 | `ai` | which AI writes, and what it may see |
 | `samples` | your writing samples, and their folder |
 | `show` | print the newest rundown again |
@@ -154,17 +179,18 @@ In a test with Codex 0.180, every attempt to run code, read a file elsewhere or 
 - Addresses must use https, unless they are on this computer. Redirects are not followed.
 - A repo counts as public only when GitHub says so during that run.
 - The article is written from permitted commits, never from the rundown, which can mention private work.
+- With the weekly switches on, the rundown and the article are sent without asking you each time, by the same rules.
 - Your answers to the questions do go into the article.
 - Writing samples, if you add any, are sent only when an article is written, whether or not they were ever published. Code and links are left out of them, and likely secrets and email addresses are blanked out.
 - Files such as `.env` and keys are skipped, and likely secrets and email addresses are blanked out first. That catches common cases, not every case.
 - What a service does with work it receives is up to its own terms. For certainty, use Ollama. Ollama itself contacts ollama.com when it starts, without your work; `OLLAMA_NO_CLOUD=1` in its environment stops that.
 
-Your repos are only read. weeklog never fetches, so it sees a remote as of your last fetch or push.
+Your repos are only read. Weeklog never fetches, so it sees a remote as of your last fetch or push.
 
 ## What it does on your computer
 
 - **Network:** `gh`, to read your GitHub activity, and the AI you chose. There is no telemetry.
-- **Programs it runs:** `git`, `gh`, `claude` or `codex` if you chose it, `secret-tool` for API keys, `systemd-run` and `systemctl --user` for background work, `wl-copy`, `omarchy-launch-editor` and `omarchy-notification-send`. Commit messages and code reach them on standard input, never on a command line.
+- **Programs it runs:** `git`, `gh`, `claude` or `codex` if you chose it, `secret-tool` for API keys, `systemd-run` and `systemctl --user` for background work, `wl-copy`, `xdg-open` for the samples folder, `omarchy-launch-editor` and `omarchy-notification-send`. Commit messages and code reach them on standard input, never on a command line.
 - **Files it writes:** `~/.local/share/weeklog/`, and two systemd user units while the weekly rundown is on. It never asks for administrator rights and never writes to your repos.
 
 ## Develop
