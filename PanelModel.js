@@ -41,4 +41,20 @@ function settingAfterToggle(repo) {
   return repo.public ? "default" : "on"
 }
 
-if (typeof module !== "undefined") module.exports = { parseStatus: parseStatus, iconState: iconState, parseReply: parseReply, feedsArticle: feedsArticle, settingAfterToggle: settingAfterToggle }
+function chosen(ai) {
+  if (!ai || !ai.use) return null
+  return ai.services.filter(function(s) { return s.id === ai.use })[0] || null
+}
+
+// Asking for the list of models needs an address and, for most, a key.
+function canList(service) { return (!service.editableUrl || service.url !== "") && (!service.needsKey || service.hasKey === true) }
+
+function needsModels(before, after, action) {
+  if (!after) return false
+  return !before || before.id !== after.id || before.url !== after.url || action === "key" || action === "status"
+}
+
+// What is said about where the work goes, as a key for the texts.
+function sentKey(ai) { return !ai ? "sent.none" : ai.local ? "sent.local" : ai.private ? "sent.private" : "sent.public" }
+
+if (typeof module !== "undefined") module.exports = { parseStatus: parseStatus, iconState: iconState, parseReply: parseReply, feedsArticle: feedsArticle, settingAfterToggle: settingAfterToggle, chosen: chosen, canList: canList, needsModels: needsModels, sentKey: sentKey }

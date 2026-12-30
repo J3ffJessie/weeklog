@@ -8,6 +8,7 @@ export const weekDir = (id) => join(home(), 'weeks', id)
 const DEFAULTS = {
   roots: ['~/Work'], depth: 3, emails: [], week: { day: 5, hour: 16 },
   models: { rundown: 'sonnet', article: 'opus' }, budget: { rundown: 1, article: 3 }, repos: {},
+  ai: { use: null, services: {} }, // nothing is sent until the user chooses
 }
 
 async function readJson(path) {
@@ -22,7 +23,7 @@ async function readJson(path) {
 export async function loadConfig() {
   const saved = (await readJson(join(home(), 'config.json'))) ?? {}
   const config = { ...DEFAULTS, ...saved }
-  for (const key of ['week', 'models', 'budget']) config[key] = { ...DEFAULTS[key], ...saved[key] }
+  for (const key of ['week', 'models', 'budget', 'ai']) config[key] = { ...DEFAULTS[key], ...saved[key] }
   const { day, hour } = config.week
   if (!(Number.isInteger(day) && day >= 0 && day <= 6 && Number.isInteger(hour) && hour >= 0 && hour <= 23)) throw new Error('config.json: week needs a day from 0 (Sunday) to 6 and an hour from 0 to 23')
   config.roots = config.roots.map((r) => resolve(r.replace(/^~(?=\/|$)/, homedir())))
@@ -30,12 +31,16 @@ export async function loadConfig() {
 }
 
 // Only what the user set is saved, so later defaults still reach them.
-export async function setRepo(name, change) {
+async function change(edit) {
   const path = join(home(), 'config.json')
   const saved = (await readJson(path)) ?? {}
-  saved.repos = { ...saved.repos, [name]: { ...saved.repos?.[name], ...change } }
+  edit(saved)
   await write(path, JSON.stringify(saved, null, 2) + '\n')
 }
+
+export const setRepo = (name, values) => change((saved) => { saved.repos = { ...saved.repos, [name]: { ...saved.repos?.[name], ...values } } })
+export const useAi = (id) => change((saved) => { saved.ai = { ...saved.ai, use: id } })
+export const setAi = (id, values) => change((saved) => { saved.ai = { ...saved.ai, services: { ...saved.ai?.services, [id]: { ...saved.ai?.services?.[id], ...values } } } })
 
 export async function write(path, text) {
   await mkdir(join(path, '..'), { recursive: true, mode: 0o700 })

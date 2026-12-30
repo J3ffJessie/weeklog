@@ -1,9 +1,14 @@
 import { parseArgs } from 'node:util'
 import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline/promises'
+import { Writable } from 'node:stream'
 import { join } from 'node:path'
 import { collect, settingFor, surveyRepos } from './evidence.mjs'
-import { articleInput, rundownInputs } from './requests.mjs'
+import { articleInput, mayDraft, rundownInputs } from './requests.mjs'
+import { ask, models } from './ai.mjs'
+import { readKey, removeKey, saveKey } from './keys.mjs'
+import { checkAddress } from './net.mjs'
+import { chosenService, serviceFor, SERVICES } from './services.mjs'
 import { writeArticle, writeRundown } from './write.mjs'
 import { articleMarkdown, rundownMarkdown, totalsLine } from './render.mjs'
 import { notify } from './notify.mjs'
@@ -21,7 +26,13 @@ const HELP = `weeklog: a weekly rundown of what you built, and a first draft of 
   weeklog repo <name> [--article on|off|default] [--diffs on|off] [--ignore on|off]
   weeklog run [--last | --week DATE | --days N] [--dry-run]
                                      collect and write the rundown (default: this week so far)
-                                     --dry-run prints what would be sent, and sends nothing to Claude
+                                     --dry-run prints what would be sent, and sends nothing
+  weeklog ai [--json]                which AI writes, and what it may see
+  weeklog ai use <service>|none      claude, codex, ollama, openai, gemini, openrouter or custom
+  weeklog ai set [--model NAME] [--article-model NAME] [--url ADDRESS] [--context TOKENS]
+  weeklog ai private on|off          whether work that is not public may be sent to it
+  weeklog ai key [--remove]          read its API key from the terminal or stdin into the keyring
+  weeklog ai models | check          list its models, or send it one harmless test sentence
   weeklog schedule on|off|status     write the finished week's rundown every week (Friday 16:00)
   weeklog show [--week ID] [--json]  the newest rundown, or one by its folder name
   weeklog draft [--week ID] [--answers FILE|- | --no-answers]
@@ -42,6 +53,7 @@ const OPTIONS = {
   run: { last: { type: 'boolean' }, week: { type: 'string' }, days: { type: 'string' }, 'dry-run': { type: 'boolean' }, scheduled: { type: 'boolean' } },
   schedule: { json: { type: 'boolean' } },
   show: { week: { type: 'string' }, json: { type: 'boolean' } },
+  ai: { json: { type: 'boolean' }, model: { type: 'string' }, 'article-model': { type: 'string' }, url: { type: 'string' }, context: { type: 'string' }, remove: { type: 'boolean' } },
   draft: { week: { type: 'string' }, answers: { type: 'string' }, 'no-answers': { type: 'boolean' }, 'saved-answers': { type: 'boolean' } },
 }
 
@@ -103,6 +115,7 @@ const commands = {
   async run(options) {
     if ([options.last, options.week, options.days].filter(Boolean).length > 1) throw new Error('Use only one of --last, --week and --days')
     const config = await store.loadConfig()
+    const service = chosenService(config)
     const now = new Date()
     const days = options.days === undefined ? null : Number(options.days)
     if (days !== null && !(Number.isInteger(days) && days >= 1 && days <= 31)) throw new Error('--days takes a number from 1 to 31')
@@ -111,7 +124,8 @@ const commands = {
     if (options['dry-run']) {
       const evidence = await collect(config, week)
       evidence.warnings.forEach((w) => say(`Warning: ${w}`))
-      return print(JSON.stringify({ week: evidence.week, totals: evidence.totals, rundownRequests: rundownInputs(evidence), articleRequest: articleInput(evidence) }, null, 2))
+      const to = service && { service: service.name, address: service.host, model: service.model, articleModel: service.articleModel, privateWork: service.private }
+      return print(JSON.stringify({ to, week: evidence.week, totals: evidence.totals, rundownRequests: rundownInputs(evidence, service), articleRequest: articleInput(evidence, service) }, null, 2))
     }
     if (options.scheduled) {
       const done = await store.loadJson(week.id, 'rundown.json')
@@ -126,7 +140,7 @@ const commands = {
         const evidence = await collect(config, week)
         evidence.savedAt = new Date().toISOString()
         await store.saveJson(week.id, 'evidence.json', evidence)
-        const rundown = await writeRundown(evidence, config, { step })
+        const rundown = await writeRundown(evidence, service, { step })
         await store.saveJson(week.id, 'rundown.json', rundown)
         const markdown = rundownMarkdown(evidence, rundown)
         await store.write(join(store.weekDir(week.id), 'rundown.md'), markdown)
@@ -135,7 +149,8 @@ const commands = {
         print(markdown)
         say(`Saved in ${store.weekDir(week.id)}`)
         if (rundown.dropped) say(`${rundown.dropped} highlights without valid evidence were left out.`)
-        if (articleInput(evidence)) say(`Next: weeklog draft --week ${week.id}`)
+        if (!service) say('No AI is chosen, so this is a plain list. Choose one with: weeklog ai use <service>')
+        else if (mayDraft(evidence, service)) say(`Next: weeklog draft --week ${week.id}`)
         else if (evidence.repos.length) say('Nothing from this week may feed an article. See: weeklog repos')
         if (options.scheduled && evidence.repos.length) {
           await notify(failed ? 'Your week could not be summarised' : 'Your week is ready to read', totalsLine(evidence.totals))
@@ -168,6 +183,41 @@ const commands = {
     const now = await schedule.status(week)
     if (options.json) return print(JSON.stringify(now))
     print(now.on ? `On. Next run: ${now.next ? new Date(now.next).toLocaleString() : 'not known'}` : 'Off')
+  },
+
+  async ai(options, [action = 'status', value]) {
+    if (action === 'use') {
+      if (value !== 'none') serviceFor(await store.loadConfig(), value ?? '')
+      await store.useAi(value === 'none' ? null : value)
+    }
+    const config = await store.loadConfig()
+    const service = chosenService(config)
+    if (!['status', 'use'].includes(action) && !service) throw new Error('Choose an AI first: weeklog ai use <service>')
+    if (action === 'set') await store.setAi(service.id, aiChange(service, options))
+    else if (action === 'private') {
+      if (!['on', 'off'].includes(value)) throw new Error('private takes on or off')
+      if (service.local) throw new Error(`${service.name} runs on this computer, so nothing is sent away`)
+      await store.setAi(service.id, { private: value === 'on' })
+    } else if (action === 'key') {
+      if (service.kind !== 'api') throw new Error(`${service.name} needs no key`)
+      if (!service.url) throw new Error('Set the address first')
+      if (options.remove) await removeKey(service)
+      else await saveKey(service, await readSecret(`API key for ${service.name}: `))
+    } else if (action === 'models') {
+      const names = await models(service)
+      return print(options.json ? JSON.stringify(names) : names.join('\n'))
+    } else if (action === 'check') {
+      await ask('check', { test: 'hello' }, service, { timeout: 55_000 })
+      return print(options.json ? '{"ok":true}' : `${service.name} answered.`)
+    } else if (!['status', 'use'].includes(action)) throw new Error('ai takes use, set, private, key, models or check')
+    const state = await aiState(await store.loadConfig())
+    if (options.json) return print(JSON.stringify(state))
+    const now = state.services.find((s) => s.id === state.use)
+    if (!now) return print(`No AI is chosen, so nothing is sent.\nChoose from: ${Object.keys(SERVICES).join(', ')}`)
+    const noModel = now.defaultModel ? `${now.name}'s default` : 'not chosen'
+    print([`AI:            ${now.name}${now.host ? ` (${now.host})` : ''}`, `Models:        ${now.model ?? noModel} for the rundown, ${now.articleModel ?? noModel} for articles`,
+      ...(now.hasKey === null ? [] : [`API key:       ${now.hasKey ? 'saved in the keyring' : 'none'}`]),
+      `Private work:  ${now.local ? 'stays on this computer' : now.private ? 'may be sent' : 'not sent'}`].join('\n'))
   },
 
   // ---- used by the panel
@@ -208,7 +258,9 @@ const commands = {
     const { id, evidence, rundown } = await savedWeek(options.week)
     const config = await store.loadConfig()
     withdraw(evidence, config)
-    if (!articleInput(evidence)) throw new Error('Nothing from this week may feed an article. Change that with: weeklog repo <name> --article on, then run again')
+    const service = chosenService(config)
+    if (!service) throw new Error('No AI is chosen. Choose one in Setup, or with: weeklog ai use <service>')
+    if (!mayDraft(evidence, service)) throw new Error('Nothing from this week may feed an article. Change that with: weeklog repo <name> --article on, then run again')
     const questions = rundown?.questions ?? []
     const answers = options['saved-answers'] ? (await store.loadJson(id, 'answers.json')) ?? [] : await readAnswers(options, questions)
     await store.withLock(async () => {
@@ -216,7 +268,7 @@ const commands = {
       say('Writing the article...')
       await store.saveStatus({ state: 'working', task: 'draft', week: id, step: 'Writing the article' })
       try {
-        const article = await writeArticle(evidence, answers, config)
+        const article = await writeArticle(evidence, answers, service)
         const path = await store.saveDraft(id, articleMarkdown(article))
         await store.saveStatus({ state: 'draft', task: 'draft', week: id, path, words: article.words, gaps: article.gaps.length })
         print(path)
@@ -240,6 +292,52 @@ async function waitForGithub() {
     try { return await viewer() } catch (error) { say(`GitHub could not be read (${error.message}). Waiting.`) }
     await new Promise((resolve) => setTimeout(resolve, pause))
   }
+}
+
+function aiChange(service, options) {
+  const change = {}
+  if (options.url !== undefined) {
+    if (!SERVICES[service.id].editableUrl && service.kind !== 'ollama') throw new Error(`The address of ${service.name} is fixed`)
+    const url = checkAddress(options.url)
+    // What was allowed for one address says nothing about another.
+    if (url !== service.url) Object.assign(change, { url, private: undefined, model: undefined, articleModel: undefined })
+    if (service.kind === 'ollama') serviceFor({ ai: { services: { ollama: { url } } }, models: {} }, 'ollama')
+  }
+  for (const [option, key] of [['model', 'model'], ['article-model', 'articleModel']]) {
+    if (options[option] === undefined) continue
+    const name = options[option].trim()
+    if (/[\s\u0000-\u001f]/.test(name) || name.startsWith('-') || name.length > 200) throw new Error('That is not the name of a model')
+    change[key] = name || undefined
+  }
+  if (options.context !== undefined) {
+    const context = Number(options.context)
+    if (!Number.isInteger(context) || context < 8192) throw new Error('--context takes a number of tokens, 8192 or more')
+    change.context = context
+  }
+  if (options.url === undefined && !Object.keys(change).length) throw new Error('Nothing to change: give --model, --article-model, --url or --context')
+  return change
+}
+
+// Only the chosen service's key is looked up, so the keyring is not opened for nothing.
+async function aiState(config) {
+  const services = []
+  for (const id of Object.keys(SERVICES)) {
+    const s = serviceFor(config, id)
+    const row = { id, name: s.name, local: s.local, host: s.host ?? '', url: s.url ?? '', private: s.private, needsKey: s.needsKey === true, takesKey: s.kind === 'api', editableUrl: s.editableUrl === true, defaultModel: s.defaultModel === true, model: s.model, articleModel: s.articleModel, hasKey: null }
+    if (id === config.ai.use && row.takesKey && s.url) {
+      try { row.hasKey = Boolean(await readKey(s)) } catch (error) { row.hasKey = false; row.keyProblem = error.message }
+    }
+    services.push(row)
+  }
+  return { use: config.ai.use, services }
+}
+
+// Never taken as an argument, where other programs and the shell history could see it.
+async function readSecret(question) {
+  if (!process.stdin.isTTY) return new Response(process.stdin).text()
+  process.stderr.write(question)
+  const terminal = createInterface({ input: process.stdin, output: new Writable({ write: (chunk, encoding, done) => done() }), terminal: true })
+  try { return await terminal.question('') } finally { terminal.close(); process.stderr.write('\n') }
 }
 
 const rowFor = (setting, open) => ({ public: open, setting: setting.ignore ? 'ignored' : setting.article === null ? 'default' : setting.article ? 'on' : 'off' })
@@ -269,7 +367,7 @@ if (!name || ['help', '--help', '-h'].includes(name)) print(HELP)
 else {
   try {
     if (!Object.hasOwn(commands, name)) throw new Error(`Unknown command: ${name}. See: weeklog help`)
-    const { values, positionals } = parseArgs({ args: rest, options: OPTIONS[name], allowPositionals: ['repo', 'start', 'schedule'].includes(name) })
+    const { values, positionals } = parseArgs({ args: rest, options: OPTIONS[name], allowPositionals: ['repo', 'start', 'schedule', 'ai'].includes(name) })
     await commands[name](values, positionals)
   } catch (error) {
     say(`weeklog: ${clean(error.message)}`)

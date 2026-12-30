@@ -38,10 +38,7 @@ fi
 lock=${WEEKLOG_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/weeklog}/lock
 if [[ -s $lock ]] && kill -0 "$(<"$lock")" 2>/dev/null; then fail "a rundown or draft is being written. Try again when it is done."; fi
 omarchy-plugin-validate .
-# Judged by its messages: qmllint also exits with 255, silently, for any IPC
-# function that returns void, such as those in Omarchy's own clock.
-lint=$(qmllint -I "${OMARCHY_PATH:-/usr/share/omarchy}/shell" ./*.qml 2>&1) || true
-[[ -z $lint ]] || fail "the panel has errors:"$'\n'"$lint"
+lint=$(qmllint -I "${OMARCHY_PATH:-/usr/share/omarchy}/shell" ./*.qml 2>&1) && [[ -z $lint ]] || fail "the panel has errors:"$'\n'"$lint"
 
 # The shell caches QML by path, so each build gets a folder of its own.
 stage=$(mktemp -d "$plugins/.$id.XXXXXXXXXX")

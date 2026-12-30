@@ -71,7 +71,7 @@ test('when Claude fails the evidence is kept and the error is clear', async (t) 
   assert.match(err, /usage limit reached/)
   const missing = await fx.run(['run', '--week', '2026-03-03'], { env: { WEEKLOG_CLAUDE: '/nonexistent/claude' } })
   assert.equal(missing.code, 1)
-  assert.match(missing.out, /not found/)
+  assert.match(missing.out, /not installed/)
 })
 
 test('a quiet week makes no request', async (t) => {

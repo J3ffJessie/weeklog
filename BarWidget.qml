@@ -22,8 +22,10 @@ BarWidget {
   function close() { if (panel) panel.close() }
   function closeForPopoutSwitch() { if (panel) panel.closeForPopoutSwitch() }
 
-  implicitWidth: button.implicitWidth
-  implicitHeight: button.implicitHeight
+  // The icon takes one slot along the bar and fills its thickness, so on a left
+  // or right bar the two swap. It never changes size, whatever fixedEdge is.
+  implicitWidth: root.vertical ? root.barSize : Style.bar.iconSlot
+  implicitHeight: root.vertical ? Style.bar.iconSlot : root.barSize
 
   function inject() {
     if (!panel) return
@@ -52,9 +54,10 @@ BarWidget {
   Commons.ShellIpc {
     target: root.moduleName
 
-    function open(): void { root.open() }
-    function close(): void { root.close() }
-    function toggle(): void { root.opened ? root.close() : root.open() }
+    // They return text because qmllint fails, without a message, on void here.
+    function open(): string { root.open(); return "ok" }
+    function close(): string { root.close(); return "ok" }
+    function toggle(): string { return root.opened ? close() : open() }
     function status(): string {
       var panel = root.panel
       return JSON.stringify({ build: panel ? panel.folder.split("/").pop() : "", opened: root.opened, icon: root.iconState,

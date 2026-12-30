@@ -1,29 +1,32 @@
-import { ask as askClaude } from './ai.mjs'
+import { ask as askService } from './ai.mjs'
 import { articleInput, rundownInputs } from './requests.mjs'
 
 const oneLine = (s) => s.replace(/\s+/g, ' ').trim()
 
-export async function writeRundown(evidence, config, { ask = askClaude, step = () => {} } = {}) {
-  const options = { model: config.models.rundown, budget: config.budget.rundown }
+export async function writeRundown(evidence, service, { ask = askService, step = () => {} } = {}) {
   const errors = []
   let cost = 0
   let dropped = 0
+  let stop = false
   const attempt = async (what, kind, input) => {
+    if (stop) return null
     try {
-      const reply = await ask(kind, input, options)
+      const reply = await ask(kind, input, service)
       cost += reply.cost
       return reply.output
     } catch (error) {
-      errors.push(`${what}: ${error.message}`)
+      stop = error.setup === true
+      errors.push(stop || !what ? error.message : `${what}: ${error.message}`)
       return null
     }
   }
   const written = new Map()
-  const inputs = rundownInputs(evidence)
+  let inputs = []
+  try { inputs = rundownInputs(evidence, service) } catch (error) { errors.push(error.message) }
   for (const [i, input] of inputs.entries()) {
     step(inputs.length > 1 ? `Writing the rundown (part ${i + 1} of ${inputs.length})` : 'Writing the rundown')
     const names = input.repos.map((r) => r.repo)
-    const output = await attempt(names.join(', '), 'rundown', input)
+    const output = await attempt(inputs.length > 1 ? names.join(', ') : '', 'rundown', input)
     if (!output) continue
     for (const part of output.repos) if (names.includes(part.repo)) written.set(part.repo, part)
     const missing = names.filter((name) => !written.has(name))
@@ -38,21 +41,23 @@ export async function writeRundown(evidence, config, { ask = askClaude, step = (
       if (!ids.length) { dropped++; return [] }
       return [{ title: oneLine(h.title), detail: oneLine(h.detail), evidence: ids }]
     })
-    return { name: repo.name, summary: part ? oneLine(part.summary) : null, highlights }
+    const sent = service ? repo.items.filter((i) => i.public || service.private).length : 0
+    return { name: repo.name, summary: part ? oneLine(part.summary) : null, highlights, sent: sent === repo.items.length ? 'all' : sent ? 'some' : 'none' }
   })
   let questions = []
-  const input = articleInput(evidence)
-  if (input) {
+  let input = null
+  try { input = articleInput(evidence, service) } catch (error) { if (!errors.length) errors.push(error.message) }
+  if (input && !stop) {
     step('Choosing questions')
     questions = ((await attempt('Questions', 'questions', input))?.questions ?? []).map(oneLine).filter(Boolean).slice(0, 3)
   }
-  return { v: 1, week: evidence.week.id, repos, questions, errors, dropped, cost }
+  return { v: 1, week: evidence.week.id, ai: service && { id: service.id, name: service.name }, repos, questions, errors, dropped, cost }
 }
 
-export async function writeArticle(evidence, answers, config, { ask = askClaude } = {}) {
-  const input = articleInput(evidence, answers)
+export async function writeArticle(evidence, answers, service, { ask = askService } = {}) {
+  const input = articleInput(evidence, service, answers)
   if (!input) return null
-  const { output, cost } = await ask('article', input, { model: config.models.article, budget: config.budget.article })
+  const { output, cost } = await ask('article', input, service)
   const { body, removed } = checkLinks(output.body, allowedLinks(input))
   return { title: oneLine(output.title).replace(/^#+\s*/, ''), body: body.trim(), removed, cost, words: wordCount(body), gaps: body.match(/\[Fill in:[^\]]*\]/gi) ?? [] }
 }

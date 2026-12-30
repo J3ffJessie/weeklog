@@ -13,17 +13,43 @@ function forAi(item, diff = item.diff) {
   return out
 }
 
+const sizeOf = (value) => JSON.stringify(value, null, 1).length
+
+// Makes repos fit a model that can read little: the largest extracts of code go
+// first, then file names, then message bodies. Titles always stay.
+function fit(repos, limit) {
+  let size = sizeOf(repos)
+  for (const key of ['changes', 'files', 'body']) {
+    const items = repos.flatMap((r) => r.items).filter((i) => i[key]).map((i) => ({ i, size: sizeOf(i[key]) })).sort((a, b) => b.size - a.size)
+    for (const item of items) {
+      if (size <= limit) return repos
+      delete item.i[key]
+      size -= item.size
+    }
+  }
+  if (sizeOf(repos) > limit) throw new Error('This week is too long for the chosen model. Choose one that reads more, or raise its limit with: weeklog ai set --context')
+  return repos
+}
+
+// Work that is not public goes only to a service the user allowed it for. This
+// holds on top of the settings of each repo.
+const maySend = (item, service) => item.public === true || service.private === true
+
 // Starting Claude can take longer than the answer, so repos share requests up to
 // a size. They may mix private and public work: only the rundown is made from them.
 const RUNDOWN_LIMIT = 200_000
 
-export function rundownInputs(evidence) {
+export function rundownInputs(evidence, service) {
+  if (!service) return []
+  const limit = service.limit ?? RUNDOWN_LIMIT
   const inputs = []
   let left = 0
   for (const repo of evidence.repos) {
-    const part = { repo: repo.name, items: repo.items.map((i) => forAi(i)) }
-    const size = JSON.stringify(part).length
-    if (!inputs.length || size > left) { inputs.push({ repos: [] }); left = RUNDOWN_LIMIT }
+    const items = repo.items.filter((i) => maySend(i, service)).map((i) => forAi(i))
+    if (!items.length) continue
+    const [part] = service.limit ? fit([{ repo: repo.name, items }], limit) : [{ repo: repo.name, items }]
+    const size = sizeOf(part)
+    if (!inputs.length || size > left) { inputs.push({ repos: [] }); left = limit }
     inputs.at(-1).repos.push(part)
     left -= size
   }
@@ -32,11 +58,15 @@ export function rundownInputs(evidence) {
 
 // For the questions and the article. Built from permitted items alone, never
 // from the rundown, whose text may already mix in private work.
-export function articleInput(evidence, answers = null) {
+// Whether anything may feed an article, without building the request.
+export const mayDraft = (evidence, service) => service !== null && evidence.repos.some((r) => r.items.some((i) => i.article === true && maySend(i, service)))
+
+export function articleInput(evidence, service, answers = null) {
+  if (!service) return null
   let left = ARTICLE_DIFF_LIMIT
   const repos = []
   for (const repo of evidence.repos) {
-    const items = repo.items.filter((i) => i.article === true).map((i) => {
+    const items = repo.items.filter((i) => i.article === true && maySend(i, service)).map((i) => {
       const diff = (i.diff ?? '').length <= left ? i.diff : ''
       left -= (diff ?? '').length
       return forAi(i, diff)
@@ -44,6 +74,7 @@ export function articleInput(evidence, answers = null) {
     if (items.length) repos.push({ repo: repo.name, items })
   }
   if (!repos.length) return null
+  if (service.limit) fit(repos, service.limit - (answers ? sizeOf(answers) : 0))
   const input = { week: { from: evidence.week.start.slice(0, 10), to: evidence.week.end.slice(0, 10) }, repos }
   if (answers) input.answers = answers
   return input

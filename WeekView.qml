@@ -2,6 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "PanelModel.js" as Model
 
 // The week: what is happening now, the draft, the rundown and the questions.
 Column {
@@ -23,6 +24,11 @@ Column {
     var parts = [root.count("totals.commits", t.commits), root.count("totals.repos", t.repos)]
     if (t.pulls) parts.push(root.count("totals.pulls", t.pulls))
     return parts.join(" · ")
+  }
+
+  function sentText() {
+    var text = root.strings.t(Model.sentKey(root.view.ai))
+    return root.view.ai ? text.arg(root.view.ai.name) : text
   }
 
   component Body: Label {
@@ -52,7 +58,7 @@ Column {
     text: root.host.errorText === "" ? root.strings.t("loading") : ""
   }
   Body { visible: root.view !== null && !root.hasWeek; text: root.strings.t("empty.text") }
-  Note { visible: root.view !== null && !root.hasWeek; text: root.strings.t("empty.sent") }
+  Note { visible: root.view !== null && (!root.hasWeek || !root.view.ai); text: root.view ? root.sentText() : "" }
 
   // ---- What is happening now
 
@@ -160,6 +166,7 @@ Column {
         model: repo.modelData.highlights.concat(repo.modelData.items)
         Note { required property string modelData; text: "•  " + modelData }
       }
+      Note { visible: text !== ""; text: !root.view.writer || repo.modelData.sent === "all" ? "" : root.strings.t(repo.modelData.sent === "none" ? "repo.kept" : "repo.keptSome").arg(root.view.writer) }
       Note { visible: repo.modelData.more > 0; text: root.count("repo.more", repo.modelData.more) }
     }
   }
@@ -174,7 +181,7 @@ Column {
 
   // ---- The questions
 
-  Note { visible: root.hasWeek && root.view.repos.length > 0 && !root.view.canDraft; text: root.strings.t("article.none") }
+  Note { visible: root.hasWeek && root.view.repos.length > 0 && !root.view.canDraft && root.view.ai !== null; text: root.strings.t("article.none") }
 
   Column {
     visible: root.hasWeek && root.view.canDraft

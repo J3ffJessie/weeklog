@@ -4,7 +4,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "PanelModel.js" as Model
 
-// The weekly schedule, and which repos may feed articles.
+// The AI, the weekly schedule, and which repos may feed articles.
 Column {
   id: root
 
@@ -24,42 +24,6 @@ Column {
     font.pixelSize: Style.font.bodySmall
   }
 
-  // A line with a switch. ToggleSwitch has no keyboard handling of its own.
-  component SwitchRow: Item {
-    id: row
-    property string title: ""
-    property string note: ""
-    property bool checked: false
-    property bool available: true
-    signal toggled()
-    width: root.width
-    height: Math.max(names.implicitHeight, toggle.implicitHeight)
-    activeFocusOnTab: available
-    Keys.onPressed: function(event) {
-      if (event.key !== Qt.Key_Space && event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
-      row.toggled()
-      event.accepted = true
-    }
-
-    Column {
-      id: names
-      anchors.verticalCenter: parent.verticalCenter
-      width: parent.width - toggle.width - Style.space(12)
-      Label { width: parent.width; wrapMode: Text.NoWrap; elide: Text.ElideMiddle; text: row.title; color: root.foreground; font.family: root.fontFamily }
-      Note { visible: text !== ""; text: row.note }
-    }
-    ToggleSwitch {
-      id: toggle
-      visible: row.available
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      checked: row.checked
-      hasCursor: row.activeFocus
-      foreground: root.foreground
-      onToggled: row.toggled()
-    }
-  }
-
   component Heading: Note { opacity: 1; font.bold: true; font.pixelSize: Style.font.subtitle }
 
   function when(date, format) { return date.toLocaleString(Qt.locale(Commons.I18n.formatLocale), format) }
@@ -68,7 +32,11 @@ Column {
 
   Note { visible: root.host.errorText !== ""; text: root.host.errorText; color: Commons.Color.urgent; opacity: 1 }
 
+  AiSetup { width: root.width; host: root.host; strings: root.strings }
+
   SwitchRow {
+    foreground: root.foreground
+    fontFamily: root.fontFamily
     visible: root.host.schedule !== null
     title: root.host.schedule ? root.scheduleTitle(root.host.schedule) : ""
     note: root.host.schedule && root.host.schedule.next ? root.strings.t("schedule.next").arg(root.when(new Date(root.host.schedule.next), "d MMMM HH:mm")) : root.strings.t("schedule.note")
@@ -90,6 +58,8 @@ Column {
     model: root.repos || []
 
     SwitchRow {
+      foreground: root.foreground
+      fontFamily: root.fontFamily
       required property var modelData
       title: modelData.name
       available: modelData.setting !== "ignored"

@@ -25,6 +25,10 @@ Panel {
   property var repos: null
   property var repoWarnings: []
   property var schedule: null
+  property var ai: null // { use, services }
+  property var models: []
+  property string aiCheck: "" // "", working or done
+  readonly property var service: Model.chosen(root.ai)
   property string errorText: ""
   property bool copied: false
   // By question, so they outlast a reload of the view. Only what differs from
@@ -132,6 +136,8 @@ Panel {
 
   function showSetup() {
     root.page = "setup"
+    root.aiCheck = ""
+    root.setAi(["status"], "")
     root.setSchedule("status")
     root.loadRepos()
     root.settle()
@@ -157,6 +163,38 @@ Panel {
     root.repos = root.repos.map(function(r) { return r.name === repo.name ? Object.assign({}, r, { setting: next }) : r })
     helper.run(["repo", "--exact", "--article", next, "--", repo.name], "", function(reply) {
       if (!reply.ok) { root.errorText = reply.error; root.loadRepos() }
+    })
+  }
+
+  // Every change answers with the whole state, so the page shows what is saved.
+  function setAi(args, input) {
+    var before = root.service
+    root.aiCheck = ""
+    helper.run(["ai"].concat(args, ["--json"]), input, function(reply) {
+      if (!reply.ok) { root.errorText = reply.error; root.scrollToTop(); return }
+      root.errorText = ""
+      root.ai = reply.data
+      if (Model.needsModels(before, root.service, args[0])) root.loadModels()
+    })
+  }
+
+  function loadModels() {
+    root.models = []
+    if (!root.service || !Model.canList(root.service)) return
+    var asked = root.service.id
+    helper.run(["ai", "models", "--json"], "", function(reply) {
+      if (!root.service || root.service.id !== asked) return
+      if (!reply.ok) { root.errorText = reply.error; root.scrollToTop(); return }
+      root.models = reply.data
+    })
+  }
+
+  function checkAi() {
+    root.aiCheck = "working"
+    helper.run(["ai", "check", "--json"], "", function(reply) {
+      root.aiCheck = reply.ok ? "done" : ""
+      root.errorText = reply.ok ? "" : reply.error
+      if (!reply.ok) root.scrollToTop()
     })
   }
 

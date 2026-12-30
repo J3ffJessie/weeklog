@@ -34,6 +34,7 @@ export function rundownMarkdown(evidence, rundown) {
     const byId = new Map(repo.items.map((i) => [i.id, i]))
     out.push(`## ${escape(repo.name)}`, '', `*${repo.visibility}, ${permission(repo)}*`, '')
     if (written?.summary) out.push(escape(written.summary), '')
+    if (rundown.ai && written && written.sent !== undefined && written.sent !== 'all') out.push(`*${written.sent === 'none' ? 'Not' : 'Partly not'} summarised: work that is not public is not sent to ${escape(rundown.ai.name)}.*`, '')
     for (const h of written?.highlights ?? []) {
       out.push(`- **${escape(h.title)}** ${escape(h.detail)} (${h.evidence.map((id) => reference(byId.get(id))).join(', ')})`)
     }

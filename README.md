@@ -14,7 +14,8 @@ It needs, all of them signed in or installed already:
 
 - Node 24 or later (Omarchy's `nodejs` package works) and git 2.37 or later
 - [`gh`](https://cli.github.com), signed in to GitHub
-- [Claude Code](https://claude.com/claude-code), signed in. Each rundown and each article uses your Claude plan or credit
+- An AI to write with: Claude Code, Codex, Ollama on your own computer, or an API key for OpenAI, Google Gemini, OpenRouter or a similar service. See [Choosing an AI](#choosing-an-ai)
+- `secret-tool` from `libsecret`, only for API keys
 
 Weeklog looks for repos in `~/Work`. For other folders, write this to `~/.local/share/weeklog/config.json`:
 
@@ -34,7 +35,7 @@ If you forget the switch, the timer stays but does nothing. `rm ~/.config/system
 
 ## Use
 
-Click the newspaper, then **Collect the last 7 days**. When the icon lights up, read the rundown, answer the questions you like, and press **Write article**. The draft opens in your editor, with `[Fill in: ...]` wherever only you know the answer. Nothing is ever published.
+Click the newspaper, choose an AI in **Setup**, then press **Collect the last 7 days**. When the icon lights up, read the rundown, answer the questions you like, and press **Write article**. The draft opens in your editor, with `[Fill in: ...]` wherever only you know the answer. Nothing is ever published.
 
 | Icon | |
 |---|---|
@@ -76,10 +77,11 @@ The same command is in the plugin's folder, `~/.config/omarchy/plugins/io.github
 | `run --week 2026-12-24` | the week that holds this date |
 | `run --dry-run` | print exactly what would be sent, without sending it |
 | `schedule on\|off\|status` | the weekly rundown |
+| `ai` | which AI writes, and what it may see |
 | `show` | print the newest rundown again |
 | `draft --no-answers` | skip the questions. The draft marks what it could not know as `[Fill in: ...]` |
 | `repo <name> --article off` | keep a repo out of articles |
-| `repo <name> --article on` | allow all its work in articles, even if private or not pushed |
+| `repo <name> --article on` | allow all its work in articles, even if private or not pushed. The AI must be allowed private work too |
 | `repo <name> --article default` | back to the usual rule: only work pushed to a public repo |
 | `repo <name> --diffs on` | also send code from a repo that is not public |
 | `repo <name> --ignore on` | leave a repo out completely |
@@ -94,26 +96,68 @@ Other settings for `config.json` there:
 
 `depth` is how many folders deep to look for repos, `emails` adds addresses you have committed with, and `budget` is the most one request may cost, in dollars.
 
-## What is sent to Claude
+## Choosing an AI
+
+Until you choose one in **Setup**, nothing is sent to any AI and Weeklog shows plain lists of your work.
+
+| | Needs | Good to know |
+|---|---|---|
+| Claude Code | [Claude Code](https://claude.com/claude-code), signed in | uses your Claude plan or credit |
+| Codex | [Codex](https://developers.openai.com/codex), signed in with `codex login` | uses your ChatGPT plan or credit. Whether OpenAI may learn from your work depends on your plan and settings. See [Codex and its tools](#codex-and-its-tools) |
+| Ollama | [Ollama](https://ollama.com) with a model | runs on this computer. Small models write weaker drafts |
+| OpenAI | an API key | asked not to store the request |
+| Google Gemini | an API key | Google may use what its free tier receives to improve its products |
+| OpenRouter | an API key | only companies that keep nothing and do not train on it |
+| Another service | an address, and often a key | anything with an OpenAI-style API and JSON schema replies, such as LM Studio or llama.cpp on this computer |
+
+Requests to paid APIs are billed by the service. Weeklog's `budget` setting covers Claude Code only, so set a spending limit there.
+
+In the terminal:
+
+```
+./bin/weeklog ai use openai      # or claude, codex, ollama, gemini, openrouter, custom, none
+./bin/weeklog ai key             # asks for the key without showing it
+./bin/weeklog ai models
+./bin/weeklog ai set --model <name>
+./bin/weeklog ai check           # sends one test sentence, none of your work
+```
+
+### Codex and its tools
+
+Codex is a coding agent, and it always tells its models about a code runner or file edits. Text hidden in a commit could try to use them, so Weeklog:
+
+- switches off every feature your version of Codex lists,
+- lets commands and edits read only the system's programs and an empty folder, write nothing and reach no network, and
+- stops without sending anything if Codex does not accept these settings.
+
+In a test with Codex 0.180, every attempt to run code, read a file elsewhere or write one was refused. This rests on Codex's own switches and sandbox, though, where the other choices are given no such tools at all. Codex also adds your own `AGENTS.md` from its folder, if you have one.
+
+## What is sent to the AI
 
 | | Private rundown | Questions and article |
 |---|---|---|
 | Work pushed to a public GitHub repo | messages, pull request and issue text, file names, extracts of the changes | the same |
-| Everything else: private repos, repos without GitHub, commits you have not pushed | messages, pull request and issue text, file names | nothing, unless you switch the repo on |
+| Everything else: private repos, repos without GitHub, commits you have not pushed | nothing, unless you allow private work for that AI. Then messages, pull request and issue text, file names | nothing, unless you allow it for that AI and also switch the repo on |
 
+- Work goes to the AI you chose and no other. If it fails, you are told; nothing is tried elsewhere.
+- **Send private work too** is off for each AI until you turn it on for that one. Changing the address of a service turns it off again. Ollama gets private work without asking, because it stays on this computer: models that run on Ollama's servers are refused.
+- `repo <name> --diffs on` adds code from that repo to what an allowed AI gets.
+- No tools are offered to any AI, except that Codex names its own, [switched off and fenced in](#codex-and-its-tools).
+- API keys are kept in the system keyring, tied to one address. They are never written to a file or put on a command line.
+- Addresses must use https, unless they are on this computer. Redirects are not followed.
 - A repo counts as public only when GitHub says so during that run.
 - The article is written from permitted commits, never from the rundown, which can mention private work.
 - Your answers to the questions do go into the article.
 - Files such as `.env` and keys are skipped, and likely secrets and email addresses are blanked out first. That catches common cases, not every case.
-- Claude is started without tools, so text in a commit cannot make it do anything but write.
+- What a service does with work it receives is up to its own terms. For certainty, use Ollama. Ollama itself contacts ollama.com when it starts, without your work; `OLLAMA_NO_CLOUD=1` in its environment stops that.
 
 Your repos are only read. weeklog never fetches, so it sees a remote as of your last fetch or push.
 
 ## What it does on your computer
 
-- **Network:** only through `gh`, to read your GitHub activity, and `claude`. There is no telemetry.
-- **Programs it runs:** `git`, `gh`, `claude`, `systemd-run` and `systemctl --user` for background work, `wl-copy`, `omarchy-launch-editor` and `omarchy-notification-send`. Commit messages and code reach them on standard input, never on a command line.
-- **Files it writes:** `~/.local/share/weeklog/`, and two systemd user units while the weekly rundown is on. It never uses sudo and never writes to your repos.
+- **Network:** `gh`, to read your GitHub activity, and the AI you chose. There is no telemetry.
+- **Programs it runs:** `git`, `gh`, `claude` or `codex` if you chose it, `secret-tool` for API keys, `systemd-run` and `systemctl --user` for background work, `wl-copy`, `omarchy-launch-editor` and `omarchy-notification-send`. Commit messages and code reach them on standard input, never on a command line.
+- **Files it writes:** `~/.local/share/weeklog/`, and two systemd user units while the weekly rundown is on. It never asks for administrator rights and never writes to your repos.
 
 ## Develop
 
@@ -125,4 +169,4 @@ npm test
 
 Both copies share the same rundowns and settings, and the weekly rundown runs from the copy it was last switched on in.
 
-The tests use throwaway repos and stand-ins for `gh`, `claude` and `systemd-run`, and need no network.
+The tests use throwaway repos and stand-ins for `gh`, the AI services, the keyring and `systemd-run`, and need no network.

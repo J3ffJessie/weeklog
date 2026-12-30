@@ -24,7 +24,7 @@ const start = (fx, args, options) => fx.run(['start', ...args], options)
 describe('panel', { concurrency: 4 }, () => {
 test('from nothing to a draft, the way the panel does it', async (t) => {
   const { fx, view } = await ready(t)
-  assert.deepEqual(await view(), { v: 1, week: null, status: null })
+  assert.deepEqual(await view(), { v: 1, week: null, status: null, ai: { id: 'claude', name: 'Claude Code', local: false, private: true } })
   assert.equal((await start(fx, ['run', '--week', '2026-03-03'])).code, 0)
   let now = await view()
   assert.equal(now.status.state, 'rundown')
@@ -137,11 +137,14 @@ test('every string the panel uses exists', () => {
   const strings = JSON.parse(readFileSync(new URL('../i18n/en.json', import.meta.url)))
   const asked = new Set()
   let source = ''
-  for (const name of ['BarWidget', 'Panel', 'WeekView', 'SetupView', 'PanelContent']) source += readFileSync(new URL(`../${name}.qml`, import.meta.url), 'utf8')
+  for (const name of ['BarWidget', 'Panel', 'WeekView', 'SetupView', 'AiSetup', 'PanelContent']) source += readFileSync(new URL(`../${name}.qml`, import.meta.url), 'utf8')
+  source += readFileSync(new URL('../PanelModel.js', import.meta.url), 'utf8')
+  for (const id of ['codex', 'gemini', 'openrouter', 'custom']) asked.add('ai.terms.' + id)
   for (const [, key] of source.matchAll(/\b(?:tn?|count)\("([\w.]+\w)"/g)) asked.add(key)
   const used = new Set([...asked, ...[...source.matchAll(/"([a-z]+\.\w+)"/g)].map((m) => m[1])])
   for (const state of ['empty', 'working', 'ready', 'idle', 'problem']) { asked.add('icon.' + state); used.add('icon.' + state) }
   for (const v of ['public', 'private', 'internal', 'local', 'unknown']) { asked.add('visibility.' + v); used.add('visibility.' + v) }
+  for (const s of ['none', 'local', 'public', 'private']) assert.ok(used.has('sent.' + s))
   assert.ok(asked.size > 30)
   assert.deepEqual([...asked].filter((k) => !(k in strings)), [])
   assert.deepEqual(Object.keys(strings).filter((k) => !used.has(k)), [])

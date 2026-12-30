@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { settingFor } from './evidence.mjs'
-import { articleInput } from './requests.mjs'
+import { mayDraft } from './requests.mjs'
 import { wordCount } from './write.mjs'
+import { chosenService } from './services.mjs'
 import * as store from './store.mjs'
 
 const ITEMS_SHOWN = 10
@@ -29,27 +30,30 @@ export async function readDraft(path) {
 // Everything the panel shows, in one reply.
 export async function panelView(week) {
   const status = await store.settle()
+  const config = await store.loadConfig()
+  const service = chosenService(config)
+  const ai = service && { id: service.id, name: service.name, local: service.local, private: service.private }
   const id = week ?? await store.latestWeek()
   const evidence = id && await store.loadJson(id, 'evidence.json')
-  if (!evidence) return { v: 1, week: null, status }
-  withdraw(evidence, await store.loadConfig())
+  if (!evidence) return { v: 1, week: null, status, ai }
+  withdraw(evidence, config)
   const rundown = await store.loadJson(id, 'rundown.json')
   const saved = (await store.loadJson(id, 'answers.json')) ?? []
   const drafts = await store.drafts(id)
   return {
-    v: 1, status, week: { ...evidence.week, id }, partial: evidence.partial, warnings: evidence.warnings, totals: evidence.totals,
+    v: 1, status, ai, writer: rundown?.ai?.name ?? null, week: { ...evidence.week, id }, partial: evidence.partial, warnings: evidence.warnings, totals: evidence.totals,
     repos: evidence.repos.map((repo) => {
       const written = rundown?.repos.find((r) => r.name === repo.name)
       const allowed = repo.items.filter((i) => i.article).length
       return {
         name: repo.name, visibility: repo.visibility, article: allowed === repo.items.length ? 'all' : allowed ? 'some' : 'none',
-        summary: written?.summary ?? '', highlights: (written?.highlights ?? []).map((h) => h.title),
+        summary: written?.summary ?? '', sent: written?.sent ?? 'all', highlights: (written?.highlights ?? []).map((h) => h.title),
         items: written?.summary ? [] : repo.items.slice(0, ITEMS_SHOWN).map((i) => i.title), more: written?.summary ? 0 : Math.max(0, repo.items.length - ITEMS_SHOWN),
       }
     }),
     errors: rundown?.errors ?? [],
     questions: (rundown?.questions ?? []).map((question) => ({ question, answer: saved.find((a) => a.question === question)?.answer ?? '' })),
-    canDraft: articleInput(evidence) !== null, rundownPath: rundown ? join(store.weekDir(id), 'rundown.md') : null,
+    canDraft: mayDraft(evidence, service), rundownPath: rundown ? join(store.weekDir(id), 'rundown.md') : null,
     draft: drafts.length ? await readDraft(drafts.at(-1)) : null, drafts: drafts.length,
   }
 }
