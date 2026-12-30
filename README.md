@@ -60,7 +60,7 @@ Click the newspaper, choose an AI in **Setup** at the top right, go **Back**, th
 
 Everything works by keyboard: Tab moves, Enter presses, the arrows scroll and Esc closes. What you type is kept when the panel closes. Work goes on if you close the panel or the shell restarts.
 
-![Setup, where you choose the AI, the writing style and the weekly schedule](setup.png)
+![Setup, where you choose the AI, the writing style and the weekly schedule](docs/settings.png)
 
 ### Your writing style
 
@@ -134,11 +134,11 @@ Until you choose one in **Setup**, nothing is sent to any AI and Weeklog shows p
 
 **1. Pick an AI** at the top of **Setup**:
 
-![The list of AIs in Setup: none, Claude Code, Codex, Ollama, OpenAI, Google Gemini, OpenRouter or another service](setup-ai.png)
+![The list of AIs in Setup: none, Claude Code, Codex, Ollama, OpenAI, Google Gemini, OpenRouter or another service](docs/choose-ai.png)
 
 **2. Set it up.** What you see depends on the AI. A service that needs an API key asks for it, then lets you choose the models. **Test the connection** sends one test sentence and none of your work.
 
-![Setup with OpenAI chosen: the API key, a model for the rundown and one for articles, and the switch for private work](setup-ai-key.png)
+![Setup with OpenAI chosen: the API key, a model for the rundown and one for articles, and the switch for private work](docs/ai-key.png)
 
 | | Needs | Good to know |
 |---|---|---|
@@ -212,3 +212,7 @@ npm test
 Both copies share the same rundowns and settings, and the weekly rundown runs from the copy it was last switched on in.
 
 The tests use throwaway repos and stand-ins for `gh`, the AI services, the keyring and `systemd-run`, and need no network.
+
+## License
+
+[MIT](LICENSE). The programs Weeklog uses are listed under [Install](#install) and [What it does on your computer](#what-it-does-on-your-computer). None of them are included here, and each has its own license.
